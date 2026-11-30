@@ -553,12 +553,14 @@ export default function DashboardPostres() {
                         ))}
                         <tr className="border-t border-secondary"><td className="py-2 font-bold">Costo total</td><td className="py-2 text-right font-bold">${breakdown.costoTotal.toFixed(2)}</td></tr>
                         <tr><td className="py-1 text-gray-600">+ Markup ({breakdown.markupPct}%)</td><td className="py-1 text-right text-gray-600">${((breakdown.precioAntesDeComision ?? breakdown.precioSugerido) - breakdown.costoTotal).toFixed(2)}</td></tr>
-                        {breakdown.comisionAplicada && (
+                        {/* Se descuenta de la ganancia, no se suma al
+                            precio, y solo si el cliente paga con tarjeta. */}
+                        {breakdown.comisionDescontada > 0 && (
                           <tr>
                             <td className="py-1 text-gray-600">
-                              + Comisión {breakdown.comisionDetalle?.proveedorNombre || "pasarela"} ({breakdown.comisionDetalle?.comisionPct}% + ${breakdown.comisionDetalle?.comisionFija})
+                              − Comisión {breakdown.comisionProveedor || "pasarela"} ({breakdown.comisionPctUnitaria}%)
                             </td>
-                            <td className="py-1 text-right text-gray-600">${breakdown.comisionPasarela.toFixed(2)}</td>
+                            <td className="py-1 text-right text-gray-600">${breakdown.comisionDescontada.toFixed(2)}</td>
                           </tr>
                         )}
                         <tr className="border-t border-secondary"><td className="py-2 font-bold" style={{ color: "var(--burdeos)" }}>Precio sugerido</td><td className="py-2 text-right font-bold text-xl" style={{ color: "var(--burdeos)" }}>${breakdown.precioSugerido.toFixed(2)}</td></tr>

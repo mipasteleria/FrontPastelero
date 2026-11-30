@@ -1,8 +1,49 @@
 import { createContext, useState, useContext, useEffect, useCallback } from "react";
+import axios from "axios";
 
 const AuthContext = createContext();
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
+
+/**
+ * Agrega `Authorization: Bearer <token>` a las llamadas a NUESTRA API
+ * que no lo traigan.
+ *
+ * Existe porque endpoints que antes eran públicos (/recetas/recetas,
+ * /insumos, /costs) ahora exigen admin, y había pantallas del dashboard
+ * que los pedían sin token: la pantalla cargaba, pero el dropdown de
+ * recetas o el de insumos salía vacío, sin error visible.
+ *
+ * Se resuelve en un solo lugar en vez de en las ~15 llamadas repartidas
+ * por el dashboard, y así una llamada nueva nace ya autenticada.
+ *
+ * Solo toca peticiones a API_BASE: nunca manda el token a terceros
+ * (Google Fonts, GCS, etc.).
+ */
+function urlDeNuestraApi(url) {
+  return Boolean(API_BASE) && typeof url === "string" && url.startsWith(API_BASE);
+}
+
+function conTokenSiFalta(args) {
+  try {
+    const token = localStorage.getItem("token");
+    if (!token) return args;
+
+    const [input, init = {}] = args;
+    const url = typeof input === "string" ? input : input?.url;
+    if (!urlDeNuestraApi(url)) return args;
+
+    // Si ya trae Authorization (propio o de otro usuario), se respeta.
+    const headers = new Headers(init.headers || (typeof input === "object" ? input.headers : undefined));
+    if (headers.has("Authorization")) return args;
+    headers.set("Authorization", `Bearer ${token}`);
+
+    return [input, { ...init, headers }];
+  } catch {
+    /* si algo falla aquí, la petición sale tal cual iba */
+    return args;
+  }
+}
 
 /**
  * AuthProvider
@@ -92,6 +133,7 @@ export function AuthProvider({ children }) {
     const original = window.fetch.bind(window);
 
     window.fetch = async (...args) => {
+      args = conTokenSiFalta(args);
       const res = await original(...args);
       try {
         const nuevo = res.headers?.get?.("X-Token-Renovado");
@@ -106,6 +148,42 @@ export function AuthProvider({ children }) {
     };
 
     window.__fetchRenovacion = true;
+  }, []);
+
+  // Mismo trato para axios, que no pasa por `window.fetch` (usa XHR):
+  // sin esto, las pantallas del dashboard escritas con axios se quedarían
+  // sin token igual que las de fetch.
+  useEffect(() => {
+    if (typeof window === "undefined" || window.__axiosAuth) return;
+
+    axios.interceptors.request.use((config) => {
+      try {
+        const token = localStorage.getItem("token");
+        if (!token) return config;
+        const url = config.baseURL ? `${config.baseURL}${config.url || ""}` : config.url;
+        if (!urlDeNuestraApi(url)) return config;
+        if (config.headers?.Authorization) return config;
+        config.headers = { ...config.headers, Authorization: `Bearer ${token}` };
+      } catch {
+        /* la petición sale tal cual iba */
+      }
+      return config;
+    });
+
+    axios.interceptors.response.use((res) => {
+      try {
+        const nuevo = res?.headers?.["x-token-renovado"];
+        if (nuevo && nuevo !== localStorage.getItem("token")) {
+          localStorage.setItem("token", nuevo);
+          setUserToken(nuevo);
+        }
+      } catch {
+        /* una cabecera ilegible nunca debe romper la respuesta */
+      }
+      return res;
+    });
+
+    window.__axiosAuth = true;
   }, []);
 
   const login = async (token) => {

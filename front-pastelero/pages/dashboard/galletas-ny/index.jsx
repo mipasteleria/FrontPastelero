@@ -722,28 +722,41 @@ export default function GalletasAdminPage() {
                       )}
                       <tr><td style={{ color: "var(--text-soft)", borderTop: "1px solid var(--border-color)", paddingTop: 4 }}>Costo total:</td><td style={{ textAlign: "right", fontWeight: 800, color: "var(--burdeos)", borderTop: "1px solid var(--border-color)", paddingTop: 4 }}>${costeoData.costoTotal}</td></tr>
                       <tr><td style={{ color: "var(--text-soft)" }}>+ Markup {costeoData.markupPct}%:</td><td style={{ textAlign: "right", fontWeight: 700, color: "#1D5A45" }}>${((costeoData.precioAntesDeComision ?? costeoData.precioSugerido) - costeoData.costoTotal).toFixed(2)}</td></tr>
-                      {costeoData.comisionAplicada && (
+                      {/* La comisión ya no se suma al precio: sale de la
+                          ganancia, y solo cuando el cliente paga con
+                          tarjeta. La etiqueta decía "+ Comisión" de cuando
+                          se inflaba el precio. */}
+                      {costeoData.comisionDescontada > 0 && (
                         <tr>
                           <td style={{ color: "var(--text-soft)" }}>
-                            + Comisión {costeoData.comisionDetalle?.proveedorNombre || "pasarela"}:
+                            − Comisión {costeoData.comisionProveedor || "pasarela"} ({costeoData.comisionPctUnitaria}%):
                           </td>
-                          <td style={{ textAlign: "right", fontWeight: 700, color: "var(--burdeos)" }}>${costeoData.comisionPasarela}</td>
+                          <td style={{ textAlign: "right", fontWeight: 700, color: "var(--burdeos)" }}>${costeoData.comisionDescontada}</td>
                         </tr>
                       )}
                       <tr><td style={{ color: "var(--burdeos)", fontWeight: 800, borderTop: "2px solid var(--rosa)", paddingTop: 6 }}>Precio sugerido:</td><td style={{ textAlign: "right", fontWeight: 900, color: "var(--burdeos)", fontSize: "1.1rem", borderTop: "2px solid var(--rosa)", paddingTop: 6 }}>${costeoData.precioSugerido}</td></tr>
-                      {/* La ganancia se dice aparte porque con la comisión
-                          de pasarela en el desglose, la resta
-                          (precio − costo) deja de ser la ganancia: parte de
-                          esa diferencia es dinero que pasa de largo a la
-                          pasarela. */}
+                      {/* La ganancia se dice aparte porque (precio − costo)
+                          ya no es la ganancia cuando el cliente paga con
+                          tarjeta: parte de esa diferencia pasa de largo a
+                          la pasarela. En efectivo o transferencia ese
+                          dinero se queda en la casa, así que se muestran
+                          las dos cifras en vez de una sola a medias. */}
                       <tr>
                         <td style={{ color: "#1D5A45", fontWeight: 800, paddingTop: 4 }}>
-                          Tu ganancia por galleta:
+                          Tu ganancia {costeoData.comisionDescontada > 0 ? "(efectivo o transferencia)" : "por galleta"}:
                         </td>
                         <td style={{ textAlign: "right", fontWeight: 900, color: "#1D5A45", paddingTop: 4 }}>
                           ${((costeoData.precioAntesDeComision ?? costeoData.precioSugerido) - costeoData.costoTotal).toFixed(2)}
                         </td>
                       </tr>
+                      {costeoData.comisionDescontada > 0 && costeoData.gananciaReal != null && (
+                        <tr>
+                          <td style={{ color: "#1D5A45", fontWeight: 800 }}>Tu ganancia (tarjeta o terminal):</td>
+                          <td style={{ textAlign: "right", fontWeight: 900, color: "#1D5A45" }}>
+                            ${costeoData.gananciaReal.toFixed(2)}
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
 

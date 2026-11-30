@@ -11,7 +11,45 @@ import { useAuth } from "@/src/context";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
 
-export default function EditarInsumo({ insumo }) {
+/**
+ * El insumo se carga en el navegador, no en `getServerSideProps`.
+ *
+ * `/insumos/:id` exige admin desde que se cerraron los endpoints de
+ * costos, y el servidor de Next no tiene el token del usuario: desde
+ * allá la llamada siempre devolvía 401 y la pantalla abría vacía.
+ *
+ * El formulario se monta hasta que el insumo llegó, porque `useForm`
+ * congela sus `defaultValues` en el primer render.
+ */
+export default function EditarInsumoPage() {
+  const router = useRouter();
+  const { id } = router.query;
+  const [insumo, setInsumo] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!id) return;
+    let vivo = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/insumos/${id}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (vivo) setInsumo(data?.data || data);
+      } catch (e) {
+        if (vivo) setError("No se pudo cargar el insumo.");
+      }
+    })();
+    return () => { vivo = false; };
+  }, [id]);
+
+  if (error) return <p className="p-8 text-center text-text">{error}</p>;
+  if (!insumo) return <p className="p-8 text-center text-text">Cargando insumo…</p>;
+
+  return <EditarInsumo insumo={insumo} />;
+}
+
+function EditarInsumo({ insumo }) {
   const {
     register,
     handleSubmit,
@@ -253,10 +291,4 @@ export default function EditarInsumo({ insumo }) {
       </div>
     </div>
   );
-}
-
-export async function getServerSideProps({ params }) {
-  const res = await fetch(`${API_BASE}/insumos/${params.id}`);
-  const insumo = await res.json();
-  return { props: { insumo } };
 }
