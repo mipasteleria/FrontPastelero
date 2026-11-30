@@ -12,6 +12,27 @@ const money = (n) =>
   `$${Number(n || 0).toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /**
+ * Por qué no pasó la tarjeta, en palabras.
+ *
+ * Mercado Pago manda códigos en inglés (`rejected_by_issuer`). A quien
+ * está en el mostrador con el cliente enfrente eso no le dice qué hacer;
+ * "el banco la rechazó, intenta con otra" sí.
+ */
+const MOTIVOS_RECHAZO = {
+  rejected_by_issuer: "El banco del cliente rechazó la tarjeta. Intenta con otra o cobra en efectivo.",
+  insufficient_amount: "La tarjeta no tiene fondos suficientes.",
+  high_risk: "Mercado Pago marcó el cobro como riesgoso y no lo autorizó.",
+  expired_card: "La tarjeta está vencida.",
+  invalid_pin: "El NIP fue incorrecto.",
+  canceled_on_terminal: "El cobro se canceló desde la terminal.",
+  canceled_by_api: "El cobro se canceló desde el sistema.",
+  expired: "Pasó el tiempo y la terminal cerró el cobro.",
+};
+
+const explicarRechazo = (detalle) =>
+  MOTIVOS_RECHAZO[detalle] || "Puedes intentar de nuevo o cobrar en efectivo.";
+
+/**
  * Punto de venta para el mostrador.
  *
  * Pensado para cobrar rápido y de pie: se toca el producto para agregarlo,
@@ -44,6 +65,12 @@ export default function PuntoDeVenta() {
   // Concepto libre
   const [libreNombre, setLibreNombre] = useState("");
   const [librePrecio, setLibrePrecio] = useState("");
+  // ¿El sistema puede mandarle el cobro a la terminal, o hay que
+  // teclearlo en ella? Lo dice el backend según tenga configurada la
+  // integración con Point.
+  const [terminalIntegrada, setTerminalIntegrada] = useState(false);
+  // Cobro en curso en la terminal: {ventaId, numeroOrden, total, estado}
+  const [esperandoTerminal, setEsperandoTerminal] = useState(null);
 
   const cargarCatalogo = useCallback(async () => {
     if (!userToken) return;
@@ -52,6 +79,7 @@ export default function PuntoDeVenta() {
       if (!r.ok) throw new Error("No se pudo cargar el catálogo");
       const j = await r.json();
       setCatalogo(j.data || { galletas: [], postres: [], postresMesa: [] });
+      setTerminalIntegrada(Boolean(j.terminalIntegrada));
     } catch (e) {
       console.error(e);
     } finally {
@@ -134,8 +162,108 @@ export default function PuntoDeVenta() {
     setCarrito([]); setEfectivoRecibido(""); setReferencia(""); setDescuento("");
   };
 
+  /** Los renglones tal como los espera el backend: para el catálogo
+   *  solo va la referencia y la cantidad, el precio lo pone el servidor. */
+  const itemsParaElServidor = () =>
+    carrito.map((x) =>
+      x.tipo === "libre"
+        ? { tipo: "libre", nombre: x.nombre, precioUnitario: x.precioUnitario, cantidad: x.cantidad }
+        : { tipo: x.tipo, refId: x.refId, cantidad: x.cantidad }
+    );
+
+  /**
+   * Manda el cobro a la terminal y espera a que el cliente pague.
+   *
+   * La venta ya quedó creada del lado del servidor (apartando stock), y
+   * aquí solo se consulta cómo va. El aviso real llega por webhook; esta
+   * consulta es para que el mostrador vea el resultado al instante en
+   * vez de quedarse mirando la terminal.
+   */
+  const cobrarEnTerminal = async () => {
+    if (carrito.length === 0) return;
+    setCobrando(true);
+    try {
+      const r = await fetch(`${API_BASE}/ventas-mostrador/terminal/cobro`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeader },
+        body: JSON.stringify({ items: itemsParaElServidor(), descuento: desc || 0 }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || "No se pudo enviar el cobro");
+
+      setEsperandoTerminal({ ...j.data, estadoCobro: "pendiente" });
+    } catch (e) {
+      Swal.fire({ icon: "error", title: "No se envió a la terminal", text: String(e.message || e), background: "#fff1f2", color: "#540027" });
+    } finally {
+      setCobrando(false);
+    }
+  };
+
+  // Mientras hay un cobro en la terminal, se pregunta cómo va cada 2s.
+  useEffect(() => {
+    if (!esperandoTerminal?.ventaId || esperandoTerminal.estadoCobro !== "pendiente") return;
+    let vivo = true;
+
+    const id = setInterval(async () => {
+      try {
+        const r = await fetch(`${API_BASE}/ventas-mostrador/terminal/${esperandoTerminal.ventaId}`, { headers: authHeader });
+        if (!r.ok) return;
+        const { data } = await r.json();
+        if (!vivo || data.estadoCobro === "pendiente") return;
+
+        setEsperandoTerminal(null);
+        if (data.estadoCobro === "pagada") {
+          limpiar();
+          await Promise.all([cargarCatalogo(), cargarCorte()]);
+          Swal.fire({
+            icon: "success",
+            title: `Pagado · ${money(data.total)}`,
+            html: data.numeroOrden,
+            timer: 2600, showConfirmButton: false,
+            background: "#fff1f2", color: "#540027",
+          });
+        } else {
+          // El carrito NO se limpia: el cobro no se hizo y lo más
+          // probable es que se vuelva a intentar, quizá en efectivo.
+          await cargarCatalogo();
+          Swal.fire({
+            icon: "warning",
+            title: data.estadoCobro === "expirada" ? "El cobro expiró" : "El cobro no se completó",
+            text: explicarRechazo(data.detalleMP),
+            background: "#fff1f2", color: "#540027",
+          });
+        }
+      } catch { /* si falla una consulta, la siguiente lo resuelve */ }
+    }, 2000);
+
+    return () => { vivo = false; clearInterval(id); };
+  }, [esperandoTerminal, authHeader, cargarCatalogo, cargarCorte]);
+
+  const cancelarCobroTerminal = async () => {
+    if (!esperandoTerminal?.ventaId) return;
+    try {
+      const r = await fetch(`${API_BASE}/ventas-mostrador/terminal/${esperandoTerminal.ventaId}/cancelar`, {
+        method: "POST", headers: authHeader,
+      });
+      const j = await r.json();
+      setEsperandoTerminal(null);
+      await cargarCatalogo();
+      Swal.fire({
+        icon: j.data?.confirmada ? "success" : "info",
+        title: j.data?.confirmada ? "Cobro cancelado" : "Cancelación solicitada",
+        text: j.message,
+        background: "#fff1f2", color: "#540027",
+      });
+    } catch (e) {
+      Swal.fire({ icon: "error", title: "No se pudo cancelar", text: String(e.message || e), background: "#fff1f2", color: "#540027" });
+    }
+  };
+
   const cobrar = async () => {
     if (carrito.length === 0) return;
+    // Con la terminal conectada, el cobro se le manda en vez de
+    // registrarlo como ya hecho.
+    if (metodoPago === "terminal" && terminalIntegrada) return cobrarEnTerminal();
     if (faltaEfectivo) {
       return Swal.fire({ icon: "warning", title: "El efectivo no alcanza", text: `Faltan ${money(Math.abs(cambio))}`, background: "#fff1f2", color: "#540027" });
     }
@@ -146,13 +274,7 @@ export default function PuntoDeVenta() {
         headers: { "Content-Type": "application/json", ...authHeader },
         body: JSON.stringify({
           metodoPago,
-          // Para el catálogo solo va la referencia y la cantidad: el
-          // precio lo pone el servidor.
-          items: carrito.map((x) =>
-            x.tipo === "libre"
-              ? { tipo: "libre", nombre: x.nombre, precioUnitario: x.precioUnitario, cantidad: x.cantidad }
-              : { tipo: x.tipo, refId: x.refId, cantidad: x.cantidad }
-          ),
+          items: itemsParaElServidor(),
           descuento: desc || 0,
           efectivoRecibido: metodoPago === "efectivo" && efectivoRecibido !== "" ? recibido : null,
           referencia: metodoPago === "terminal" ? referencia : "",
@@ -333,6 +455,12 @@ export default function PuntoDeVenta() {
                         </div>
                       )}
                     </>
+                  ) : terminalIntegrada ? (
+                    // Con la terminal conectada no se captura folio: el
+                    // monto se le manda y el folio vuelve solo.
+                    <p className="aviso-terminal">
+                      El monto se manda solo a la terminal. El cliente pasa su tarjeta ahí.
+                    </p>
                   ) : (
                     <label className="campo">
                       <span>Folio de la terminal <em>(opcional)</em></span>
@@ -345,7 +473,11 @@ export default function PuntoDeVenta() {
                   )}
 
                   <button type="button" className="cobrar" onClick={cobrar} disabled={cobrando}>
-                    {cobrando ? "Registrando…" : `Cobrar ${money(total)}`}
+                    {cobrando
+                      ? (metodoPago === "terminal" && terminalIntegrada ? "Enviando…" : "Registrando…")
+                      : metodoPago === "terminal" && terminalIntegrada
+                        ? `Cobrar ${money(total)} en la terminal`
+                        : `Cobrar ${money(total)}`}
                   </button>
                   <button type="button" className="limpiar" onClick={limpiar}>Limpiar venta</button>
                 </>
@@ -359,6 +491,59 @@ export default function PuntoDeVenta() {
               )}
             </aside>
           </div>
+
+          {/* Mientras el cliente paga, la pantalla se bloquea a
+              propósito: evita que alguien siga agregando productos a
+              una venta que ya se mandó a cobrar. */}
+          {esperandoTerminal && (
+            <div className="esperando-fondo">
+              <div className="esperando">
+                <div className="pulso">💳</div>
+                <h3>Esperando pago en la terminal</h3>
+                <p className="monto">{money(esperandoTerminal.total)}</p>
+                <p className="orden">{esperandoTerminal.numeroOrden}</p>
+                <p className="instruccion">
+                  El cliente debe pasar su tarjeta en la terminal. Esto se cierra solo
+                  cuando el pago se confirme.
+                </p>
+                <button type="button" onClick={cancelarCobroTerminal}>
+                  Cancelar cobro
+                </button>
+                <p className="advertencia">
+                  Si el cliente ya pasó la tarjeta, el cobro puede completarse de todas formas.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <style jsx>{`
+            .esperando-fondo {
+              position:fixed; inset:0; background:rgba(84,0,39,.55);
+              display:flex; align-items:center; justify-content:center;
+              z-index:60; padding:1rem; backdrop-filter:blur(2px);
+            }
+            .esperando {
+              background:#fff1f2; border-radius:20px; padding:2rem 1.75rem;
+              max-width:380px; width:100%; text-align:center; box-shadow:var(--shadow-lg);
+            }
+            .pulso { font-size:3rem; animation:latido 1.4s ease-in-out infinite; }
+            @keyframes latido { 0%,100%{transform:scale(1);opacity:.85} 50%{transform:scale(1.12);opacity:1} }
+            @media (prefers-reduced-motion: reduce) { .pulso { animation:none; } }
+            .esperando h3 { color:var(--burdeos); font-weight:800; margin:.5rem 0 .75rem; }
+            .esperando .monto { font-size:2rem; font-weight:900; color:var(--burdeos); margin:0; }
+            .esperando .orden { color:var(--text-soft); font-size:.8rem; margin:.15rem 0 1rem; }
+            .esperando .instruccion { color:var(--text-soft); font-size:.9rem; margin:0 0 1.25rem; }
+            .esperando button {
+              width:100%; padding:.7rem; border-radius:12px; font-weight:700;
+              border:1px solid var(--burdeos); background:transparent; color:var(--burdeos);
+            }
+            .esperando button:hover { background:var(--burdeos); color:#fff; }
+            .esperando .advertencia { color:var(--text-muted); font-size:.72rem; margin:.6rem 0 0; }
+            .aviso-terminal {
+              background:#fff; border:1px dashed var(--rosa); border-radius:12px;
+              padding:.6rem .75rem; color:var(--text-soft); font-size:.82rem; margin:0 0 .5rem;
+            }
+          `}</style>
 
           <style jsx>{`
             .pos-grid { display:grid; grid-template-columns: 1fr 360px; gap:1.25rem; align-items:start; }
