@@ -36,8 +36,9 @@ const FORM_VACIO = {
   activo: true,
   destacado: false,
   orden: 0,
-  recetaId: "",
-  cantidadReceta: "1",
+  // Renglones de receta. Un postre normal lleva uno; un surtido (caja
+  // de galletas variadas) lleva varios.
+  recetas: [{ recetaId: "", cantidad: "1" }],
   costoEmpaque: "",
   empaque: [],
   enPuntoDeVenta: true,
@@ -104,8 +105,17 @@ export default function DashboardPostres() {
       activo: p.activo !== false,
       destacado: !!p.destacado,
       orden: p.orden ?? 0,
-      recetaId: p.recetaId || "",
-      cantidadReceta: p.cantidadReceta != null ? String(p.cantidadReceta) : "1",
+      // Los postres viejos traen una sola receta en `recetaId`; se
+      // convierte al primer renglón para que el form sea uno solo.
+      recetas: Array.isArray(p.recetas) && p.recetas.length > 0
+        ? p.recetas.map((r) => ({
+            recetaId: String(r.recetaId?._id || r.recetaId || ""),
+            cantidad: r.cantidad != null ? String(r.cantidad) : "1",
+          }))
+        : [{
+            recetaId: p.recetaId || "",
+            cantidad: p.cantidadReceta != null ? String(p.cantidadReceta) : "1",
+          }],
       costoEmpaque: p.costoEmpaque ?? "",
       empaque: Array.isArray(p.empaque) ? p.empaque : [],
       enPuntoDeVenta: p.enPuntoDeVenta !== false,
@@ -122,11 +132,38 @@ export default function DashboardPostres() {
     setBreakdown(null);
   };
 
+  /* ── Renglones de receta ──────────────────────────────────────
+     Un postre normal lleva uno. Un surtido lleva varios: 4 de una
+     receta, 4 de otra, 4 de otra. */
+  const setRenglon = (i, campo, valor) =>
+    setForm((p) => ({
+      ...p,
+      recetas: p.recetas.map((r, j) => (j === i ? { ...r, [campo]: valor } : r)),
+    }));
+
+  const agregarRenglon = () =>
+    setForm((p) => ({ ...p, recetas: [...p.recetas, { recetaId: "", cantidad: "1" }] }));
+
+  // Siempre queda al menos un renglón: un form sin ninguna fila no
+  // deja claro cómo volver a agregar una.
+  const quitarRenglon = (i) =>
+    setForm((p) => {
+      const quedan = p.recetas.filter((_, j) => j !== i);
+      return { ...p, recetas: quedan.length > 0 ? quedan : [{ recetaId: "", cantidad: "1" }] };
+    });
+
+  /** Solo los renglones con receta elegida, con la cantidad ya en número. */
+  const recetasParaElServidor = () =>
+    (form.recetas || [])
+      .filter((r) => r.recetaId)
+      .map((r) => ({ recetaId: r.recetaId, cantidad: parseFloat(r.cantidad) || 0 }));
+
   /* Llamar al endpoint que calcula el precio sugerido desde la receta
      + branding global + empaque ingresado en este form. */
   const calcularPrecioSugerido = async () => {
-    if (!form.recetaId) {
-      return Swal.fire({ icon: "info", title: "Selecciona una receta primero", background: "#fff1f2", color: "#540027" });
+    const renglones = recetasParaElServidor();
+    if (renglones.length === 0) {
+      return Swal.fire({ icon: "info", title: "Selecciona al menos una receta", background: "#fff1f2", color: "#540027" });
     }
     setCalculando(true);
     try {
@@ -134,8 +171,7 @@ export default function DashboardPostres() {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${userToken}` },
         body: JSON.stringify({
-          recetaId: form.recetaId,
-          cantidadReceta: parseFloat(form.cantidadReceta || 1),
+          recetas: renglones,
           costoEmpaque: parseFloat(form.costoEmpaque || 0),
           empaque: normalizarEmpaque(form.empaque),
         }),
@@ -196,8 +232,12 @@ export default function DashboardPostres() {
         enPuntoDeVenta: form.enPuntoDeVenta !== false,
         destacado: form.destacado,
         orden: Number(form.orden) || 0,
-        recetaId: form.recetaId || null,
-        cantidadReceta: parseFloat(form.cantidadReceta || 1),
+        recetas: recetasParaElServidor(),
+        // `recetaId`/`cantidadReceta` se siguen mandando con el primer
+        // renglón: hay pantallas y reportes que todavía leen el par
+        // viejo, y así no ven un postre "sin receta".
+        recetaId: recetasParaElServidor()[0]?.recetaId || null,
+        cantidadReceta: recetasParaElServidor()[0]?.cantidad ?? 1,
         costoEmpaque: parseFloat(form.costoEmpaque || 0),
         empaque: normalizarEmpaque(form.empaque),
         categoria: form.categoria,
@@ -454,43 +494,69 @@ export default function DashboardPostres() {
                   Calcular precio sugerido
                 </h3>
                 <p className="text-xs text-gray-600 mb-3">
-                  Selecciona una receta, indica cuánto de ella usa <strong>1 postre</strong>, e ingresa el empaque. El branding global se suma automáticamente desde Gastos fijos.
+                  Indica de qué receta(s) sale <strong>1 postre</strong> y cuánto usa de cada una.
+                  Para un surtido, agrega un renglón por receta. El branding global se suma
+                  automáticamente desde Gastos fijos.
                 </p>
-                <div className="grid md:grid-cols-4 gap-4 items-end">
-                  <div className="md:col-span-2">
-                    <label className="block mb-1 text-sm font-medium">Receta</label>
-                    <select
-                      value={form.recetaId}
-                      onChange={(e) => setForm((p) => ({ ...p, recetaId: e.target.value }))}
-                      className={inputStyle}
-                    >
-                      <option value="">— Sin receta —</option>
-                      {recetas.map((r) => (
-                        <option key={r._id} value={r._id}>
-                          {r.nombre_receta} ({r.portions} {r.unidadRendimiento || "porcion"}, ${Number(r.total_cost).toFixed(2)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block mb-1 text-sm font-medium">
-                      Cantidad usada por postre
-                      {(() => {
-                        const r = recetas.find((x) => String(x._id) === String(form.recetaId));
-                        return r ? ` (${r.unidadRendimiento || "porcion"})` : "";
-                      })()}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={form.cantidadReceta}
-                      onChange={(e) => setForm((p) => ({ ...p, cantidadReceta: e.target.value }))}
-                      className={inputStyle}
-                      placeholder="1"
-                    />
-                  </div>
-                </div>
+
+                {/* Un renglón por receta. Los surtidos (caja de galletas
+                    variadas) llevan varios; lo normal es uno solo. */}
+                {form.recetas.map((fila, i) => {
+                  const r = recetas.find((x) => String(x._id) === String(fila.recetaId));
+                  const unidad = r?.unidadRendimiento || "porcion";
+                  return (
+                    <div key={i} className="grid md:grid-cols-6 gap-3 items-end mb-2">
+                      <div className="md:col-span-4">
+                        {i === 0 && <label className="block mb-1 text-sm font-medium">Receta</label>}
+                        <select
+                          value={fila.recetaId}
+                          onChange={(e) => setRenglon(i, "recetaId", e.target.value)}
+                          className={inputStyle}
+                        >
+                          <option value="">— Sin receta —</option>
+                          {recetas.map((rec) => (
+                            <option key={rec._id} value={rec._id}>
+                              {rec.nombre_receta} ({rec.portions} {rec.unidadRendimiento || "porcion"}, ${Number(rec.total_cost).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        {i === 0 && (
+                          <label className="block mb-1 text-sm font-medium">Cuánto usa</label>
+                        )}
+                        <input
+                          type="number" step="0.01" min="0"
+                          value={fila.cantidad}
+                          onChange={(e) => setRenglon(i, "cantidad", e.target.value)}
+                          className={inputStyle}
+                          placeholder="1"
+                        />
+                        {r && <span className="text-xs text-gray-500">{unidad}</span>}
+                      </div>
+                      <div>
+                        {i === 0 && <label className="block mb-1 text-sm font-medium">&nbsp;</label>}
+                        <button
+                          type="button"
+                          onClick={() => quitarRenglon(i)}
+                          className="px-3 py-2 rounded-lg border border-secondary text-sm w-full"
+                          style={{ color: "var(--burdeos)" }}
+                          aria-label={`Quitar la receta del renglón ${i + 1}`}
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={agregarRenglon}
+                  className="text-sm font-semibold mt-1"
+                  style={{ color: "var(--burdeos)" }}
+                >
+                  + Agregar receta
+                </button>
 
                 {/* Empaque: renglones ligados a materia prima. El campo
                     numérico viejo (`costoEmpaque`) se sigue usando como
@@ -524,7 +590,7 @@ export default function DashboardPostres() {
                   <button
                     type="button"
                     onClick={calcularPrecioSugerido}
-                    disabled={!form.recetaId || calculando}
+                    disabled={recetasParaElServidor().length === 0 || calculando}
                     className="px-4 py-2.5 rounded-full text-white font-bold disabled:opacity-50"
                     style={{ background: "var(--burdeos)" }}
                   >
@@ -536,9 +602,26 @@ export default function DashboardPostres() {
                   <div className="mt-4 bg-white rounded-lg p-4 border border-secondary">
                     <table className="w-full text-sm">
                       <tbody>
-                        <tr><td className="py-1">Receta: <strong>{breakdown.receta.nombre_receta}</strong></td><td></td></tr>
-                        <tr><td className="py-1 pl-4">Rendimiento: {breakdown.receta.portions} {breakdown.receta.unidadRendimiento || "porcion"}, total ${breakdown.receta.total_cost.toFixed(2)}</td><td className="py-1 text-right">${breakdown.costoUnitarioReceta.toFixed(2)}/{breakdown.receta.unidadRendimiento || "porcion"}</td></tr>
-                        <tr><td className="py-1 pl-4">Cantidad usada por postre: {breakdown.cantidadReceta} {breakdown.receta.unidadRendimiento || "porcion"}</td><td className="py-1 text-right font-semibold">${breakdown.costoMateriaPrima.toFixed(2)}</td></tr>
+                        {/* Un renglón por receta. Con un surtido, esta
+                            lista es lo único que explica de dónde sale
+                            el costo de materia prima. */}
+                        {(breakdown.recetas || []).map((r) => (
+                          <tr key={String(r.recetaId)}>
+                            <td className="py-1">
+                              <strong>{r.nombre}</strong>
+                              <span className="text-gray-500">
+                                {" "}· {r.cantidad} {r.unidad} × ${r.costoUnitario.toFixed(2)}
+                              </span>
+                            </td>
+                            <td className="py-1 text-right">${r.subtotal.toFixed(2)}</td>
+                          </tr>
+                        ))}
+                        {(breakdown.recetas || []).length > 1 && (
+                          <tr>
+                            <td className="py-1 font-semibold">Materia prima</td>
+                            <td className="py-1 text-right font-semibold">${breakdown.costoMateriaPrima.toFixed(2)}</td>
+                          </tr>
+                        )}
                         <tr><td className="py-1">+ Branding (global)</td><td className="py-1 text-right">${breakdown.costoBranding.toFixed(2)}</td></tr>
                         <tr><td className="py-1">+ Empaque ({breakdown.empaqueFuente === "renglones" ? "desglosado" : "monto único"})</td><td className="py-1 text-right">${breakdown.costoEmpaque.toFixed(2)}</td></tr>
                         {(breakdown.empaqueDetalle || []).map((d, i) => (
@@ -566,6 +649,16 @@ export default function DashboardPostres() {
                         <tr className="border-t border-secondary"><td className="py-2 font-bold" style={{ color: "var(--burdeos)" }}>Precio sugerido</td><td className="py-2 text-right font-bold text-xl" style={{ color: "var(--burdeos)" }}>${breakdown.precioSugerido.toFixed(2)}</td></tr>
                       </tbody>
                     </table>
+
+                    {/* Lo que el cálculo no pudo decidir solo: márgenes
+                        distintos entre recetas, o un renglón que no
+                        sumó. Se dice en vez de elegir a escondidas. */}
+                    {(breakdown.advertencias || []).length > 0 && (
+                      <ul className="mt-3 text-xs rounded-lg p-3 space-y-1" style={{ background: "#FFF8E6", color: "#7A5A00" }}>
+                        {breakdown.advertencias.map((a, i) => <li key={i}>⚠️ {a}</li>)}
+                      </ul>
+                    )}
+
                     <button
                       type="button"
                       onClick={usarPrecioSugerido}
