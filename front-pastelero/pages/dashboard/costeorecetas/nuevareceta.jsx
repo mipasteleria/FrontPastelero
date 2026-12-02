@@ -372,6 +372,11 @@ export default function NuevaReceta() {
           <input
             type={type}
             id={id}
+            // Ver la nota en editarreceta: sin `step="any"` el navegador
+            // asume step=1 y rechaza cantidades que no caigan en esa
+            // cuadrícula. Son cantidades reales (gramos, ml, horas,
+            // porcentajes), no enteros.
+            {...(type === "number" ? { step: "any", min: "0" } : {})}
             className="bg-gray-50 border border-secondary text-sm rounded-lg focus:ring-accent focus:border-accent block w-full p-2.5 dark:placeholder-secondary"
             placeholder={placeholder}
             {...field}
@@ -768,6 +773,10 @@ export default function NuevaReceta() {
                     <input
                       type="number"
                       id="profit_margin"
+                      // Un margen puede ser 62.5%. Sin step="any" el
+                      // navegador lo usaría como base y rechazaría 60.
+                      step="any"
+                      min="0"
                       className="bg-gray-50 border border-secondary text-sm rounded-lg focus:ring-accent focus:border-accent block w-full p-2.5 dark:placeholder-secondary"
                       placeholder="10"
                       {...field}

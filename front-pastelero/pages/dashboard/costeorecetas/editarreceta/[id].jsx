@@ -378,6 +378,13 @@ const handleEditIngredient = (index) => {
           <input
             type={type}
             id={id}
+            // `step="any"` es obligatorio en estos campos. Sin él el
+            // navegador asume step=1 y toma como punto de partida el
+            // valor con el que se abrió la receta: si esa receta estaba
+            // guardada con 0.5, de pronto 1500 "no es un valor válido" y
+            // solo acepta 1499.5 o 1500.5. Son cantidades reales
+            // (gramos, ml, horas, porcentajes), no enteros.
+            {...(type === "number" ? { step: "any", min: "0" } : {})}
             className="bg-gray-50 border border-secondary text-sm rounded-lg focus:ring-accent focus:border-accent block w-full p-2.5"
             placeholder={placeholder}
             {...field}
@@ -781,6 +788,10 @@ const handleEditIngredient = (index) => {
                     <input
                       type="number"
                       id="profit_margin"
+                      // Un margen puede ser 62.5%. Sin step="any" el
+                      // navegador lo usaría como base y rechazaría 60.
+                      step="any"
+                      min="0"
                       className="bg-gray-50 border border-secondary text-sm rounded-lg focus:ring-accent focus:border-accent block w-full p-2.5 dark:placeholder-secondary"
                       placeholder="10"
                       {...field}
