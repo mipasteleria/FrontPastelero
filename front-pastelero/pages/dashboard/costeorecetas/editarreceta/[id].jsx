@@ -319,6 +319,13 @@ const handleEditIngredient = (index) => {
     data.total_cost = breakdown.total;
     data.hours_labor = parseFloat(data.hours_labor || 0);
     data.hours_fixed = parseFloat(data.hours_fixed || 0);
+    // IEPS y costos adicionales son opcionales: vacío significa cero.
+    // Sin esto saldrían como "" y Mongoose los rechazaría por no poder
+    // convertirlos a número.
+    data.special_tax = parseFloat(data.special_tax) || 0;
+    data.additional_costs = parseFloat(data.additional_costs) || 0;
+    data.portions = parseFloat(data.portions) || 0;
+    data.profit_margin = parseFloat(data.profit_margin) || 0;
     // Snapshots de tarifas (legacy, opcionales).
     data.fixed_costs = tarifaFijaHora;
     data.fixed_costs_hours = tarifaLaborHora;
@@ -742,13 +749,13 @@ const handleEditIngredient = (index) => {
                 {renderInput("hours_fixed", "Horas de gastos fijos (uso del taller)", "number", "0.0", "")}
             {renderInput(
               "special_tax",
-              "IEPS (%)",
+              "IEPS (%) — opcional",
               "number",
               "0.0",
               "")}
             {renderInput(
                 "additional_costs",
-                "Costos adicionales",
+                "Costos adicionales — opcional",
                 "number",
                 "0.0",
                 ""

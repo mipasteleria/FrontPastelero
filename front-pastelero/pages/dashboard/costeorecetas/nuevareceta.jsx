@@ -293,6 +293,13 @@ export default function NuevaReceta() {
     data.total_cost = breakdown.total;       // ya incluye mano de obra + fijos + sub-recetas
     data.hours_labor = parseFloat(data.hours_labor || 0);
     data.hours_fixed = parseFloat(data.hours_fixed || 0);
+    // IEPS y costos adicionales son opcionales: vacío significa cero.
+    // Sin esto saldrían como "" y Mongoose los rechazaría por no poder
+    // convertirlos a número.
+    data.special_tax = parseFloat(data.special_tax) || 0;
+    data.additional_costs = parseFloat(data.additional_costs) || 0;
+    data.portions = parseFloat(data.portions) || 0;
+    data.profit_margin = parseFloat(data.profit_margin) || 0;
     // Snapshots de tarifas al momento de guardar (campos legacy, opcionales).
     data.fixed_costs = tarifaFijaHora;
     data.fixed_costs_hours = tarifaLaborHora;
@@ -729,16 +736,19 @@ export default function NuevaReceta() {
                 ""
               )}
 
+              {/* Opcionales: la mayoría de las recetas no llevan IEPS
+                  ni costos adicionales, y obligarlos solo hacía teclear
+                  "0" en cada una. Vacío se guarda como cero. */}
               {renderInput(
                 "special_tax",
-                "IEPS (%)", "number",
+                "IEPS (%) — opcional", "number",
                 "0.0",
-                "El IEPS es obligatorio")}
+                "")}
               {renderInput(
                 "additional_costs",
-                "Costos adicionales",
+                "Costos adicionales — opcional",
                 "number", "0.0",
-                "Los costos adicionales son obligatorios")}
+                "")}
               {renderInput(
                 "portions",
                 "Rendimiento",
