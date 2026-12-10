@@ -53,10 +53,10 @@ const LINKS = [
     featured: false,
   },
   {
-    href: "/enduser/conocenuestrosproductos",
-    emoji: "?",
+    href: "/enduser/postres",
+    emoji: "🍰",
     emojiStyle: { background: "#FFC3C9", color: "#7A1F44" },
-    label: "Nuestros productos",
+    label: "Nuestros postres",
     sub: "Sabores, postres, pasteles",
     featured: false,
   },
