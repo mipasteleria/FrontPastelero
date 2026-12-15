@@ -77,10 +77,20 @@ export default function DashboardPostres() {
     }
   }
 
-  /* Cargar las recetas disponibles para el dropdown de receta. */
-  async function cargarRecetas() {
+  /**
+   * Cargar las recetas disponibles para el dropdown de receta.
+   *
+   * `/recetas/recetas` es solo-admin: sin token responde 401. Por eso
+   * el token va explícito y la llamada no sale hasta tenerlo, en vez de
+   * confiar en que el interceptor de `context.jsx` ya esté instalado.
+   * Cuando salía sin token, el 401 resultante parecía una sesión
+   * vencida y terminaba sacando al admin de la pantalla.
+   */
+  async function cargarRecetas(token) {
     try {
-      const r = await fetch(`${API_BASE}/recetas/recetas`);
+      const r = await fetch(`${API_BASE}/recetas/recetas`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       const j = await r.json();
       // La API puede devolver el array directo o envuelto en { data }.
       const list = Array.isArray(j) ? j : (j?.data || []);
@@ -90,7 +100,10 @@ export default function DashboardPostres() {
     }
   }
 
-  useEffect(() => { cargar(); cargarRecetas(); }, []);
+  // El catálogo de postres es público; las recetas no. Se separan para
+  // que la lista se vea aunque el token todavía no esté listo.
+  useEffect(() => { cargar(); }, []);
+  useEffect(() => { if (userToken) cargarRecetas(userToken); }, [userToken]);
 
   /* ── Editar / Nuevo ── */
   const editar = (p) => {
