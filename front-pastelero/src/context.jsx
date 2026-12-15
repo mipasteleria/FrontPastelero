@@ -71,6 +71,29 @@ let fetchOriginal = null;
 let verificandoSesion = false;
 
 /**
+ * ¿Al token ya le pasó su propia fecha de caducidad?
+ *
+ * Lee el `exp` del JWT en el cliente. Esto NO es una comprobación de
+ * seguridad — el payload se puede editar y quien manda es la firma que
+ * valida el servidor. Sirve solo para decidir si cerrar la sesión es lo
+ * correcto: un token vencido explica el 401 y sacar al usuario es lo
+ * esperado; un token NO vencido que el servidor rechaza es una anomalía,
+ * y ahí tirar la sesión le cuesta el trabajo que estaba haciendo.
+ *
+ * Ante la duda (token ilegible, sin `exp`) se asume que NO está vencido:
+ * preferimos dejar a alguien dentro viendo un error a sacarlo sin causa.
+ */
+function tokenYaVencio(token) {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    if (!payload?.exp) return false;
+    return payload.exp * 1000 <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Cierra la sesión SOLO cuando el token de verdad dejó de servir.
  *
  * El chequeo de sesión (`GET /users/me`) corre solo al montar la app. Un
@@ -117,6 +140,21 @@ async function sesionMuertaSiHace401(res, url) {
       } finally {
         verificandoSesion = false;
       }
+    }
+
+    // El servidor rechaza el token. Si además YA VENCIÓ por su propia
+    // fecha, todo cuadra: se cierra la sesión. Pero si NO ha vencido,
+    // estamos ante una anomalía (el servidor rechaza un token que
+    // debería ser válido) y sacar al usuario no la arregla: solo le
+    // cuesta lo que estaba capturando. En ese caso se deja dentro y se
+    // deja constancia ruidosa de lo que pasó.
+    if (!tokenYaVencio(token)) {
+      console.error(
+        `[sesión] ANOMALÍA: el servidor rechazó (401) un token que todavía NO ha vencido. ` +
+        `Endpoint: ${url}. No se cierra la sesión. ` +
+        `Reporta esto junto con el resultado de: JSON.parse(atob(localStorage.getItem("token").split(".")[1]))`
+      );
+      return;
     }
 
     localStorage.removeItem("token");
@@ -175,7 +213,16 @@ export function AuthProvider({ children }) {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
-        // Token inválido/expirado: limpiamos localStorage y tratamos como logged out.
+        // Aquí no hay alternativa: sin `/users/me` no se puede saber
+        // quién es el usuario, así que se trata como sesión cerrada.
+        // Pero si el token NO había vencido, dejamos constancia: es la
+        // pista de que algo lo está invalidando antes de tiempo.
+        if (res.status === 401 && !tokenYaVencio(token)) {
+          console.error(
+            "[sesión] ANOMALÍA: /users/me rechazó (401) un token que todavía NO ha vencido. " +
+            "Esto no es una expiración normal."
+          );
+        }
         localStorage.removeItem("token");
         clearAuth();
         return;
