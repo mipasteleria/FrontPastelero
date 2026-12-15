@@ -131,7 +131,7 @@ export default function Login() {
             Tu sesión expiró. Vuelve a entrar para seguir trabajando.
           </p>
           {diag && (
-            <details className="mt-3 text-xs">
+            <details open className="mt-3 text-xs">
               <summary className="cursor-pointer">Detalle técnico (para reportar)</summary>
               <ul className="mt-2 space-y-1">
                 <li>Pantalla/petición: <b>{diag.endpoint}</b></li>

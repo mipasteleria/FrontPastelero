@@ -6,18 +6,24 @@ import FooterDashboard from "@/src/components/footeradmin";
 import { useRouter } from "next/router";
 import axios from "axios";
 import Link from "next/link";
+import { useAuth } from "@/src/context";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
 
 export default function VerReceta() {
   const [receta, setReceta] = useState(null);
   const router = useRouter();
+  const { userToken } = useAuth();
   const { id } = router.query;
 
   useEffect(() => {
-    if (id) {
+    // Solo-admin: sin cabecera explícita responde 401, y ese 401 es
+    // indistinguible de una sesión vencida.
+    if (id && userToken) {
       axios
-        .get(`${API_BASE}/recetas/recetas/${id}`)
+        .get(`${API_BASE}/recetas/recetas/${id}`, {
+          headers: { Authorization: `Bearer ${userToken}` },
+        })
         .then((response) => {
           const recetaData = response.data.data; // Ajuste aquí
           setReceta(recetaData);
@@ -26,7 +32,7 @@ export default function VerReceta() {
           console.error("Error al cargar la receta:", error);
         });
     }
-  }, [id]);
+  }, [id, userToken]);
 
   if (!receta) return <p>Loading...</p>;
 

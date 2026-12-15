@@ -14,6 +14,9 @@ import { useAuth } from "@/src/context";
 
 export default function EditarReceta() {
   const { userToken } = useAuth();
+  // Estos endpoints son solo-admin. Sin cabecera explícita responden
+  // 401, y ese 401 es indistinguible de una sesión vencida.
+  const authCfg = { headers: { Authorization: `Bearer ${userToken}` } };
   const {
     handleSubmit,
     control,
@@ -61,7 +64,7 @@ export default function EditarReceta() {
   useEffect(() => {
     const fetchIngredients = async () => {
       try {
-        const response = await axios.get(`${API_BASE}/insumos`);
+        const response = await axios.get(`${API_BASE}/insumos`, authCfg);
         setIngredientOptions(response.data);
       } catch (error) {
         console.error("Error fetching ingredients:", error);
@@ -71,7 +74,7 @@ export default function EditarReceta() {
 
     const fetchRecetas = async () => {
       try {
-        const r = await axios.get(`${API_BASE}/recetas/recetas`);
+        const r = await axios.get(`${API_BASE}/recetas/recetas`, authCfg);
         setRecetasOptions(r.data?.data || []);
       } catch (e) {
         console.error("Error fetching recetas:", e);
@@ -88,7 +91,7 @@ export default function EditarReceta() {
     let cancelled = false;
     (async () => {
       try {
-        const r = await axios.get(`${API_BASE}/recetas/recetas/costo-unitario/${subRecetaForm.recetaId}`);
+        const r = await axios.get(`${API_BASE}/recetas/recetas/costo-unitario/${subRecetaForm.recetaId}`, authCfg);
         if (!cancelled) setSubRecetaInfo(r.data?.data || null);
       } catch (e) {
         if (!cancelled) setSubRecetaInfo(null);
