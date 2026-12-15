@@ -29,10 +29,14 @@ export default function Costeorecetas() {
   useEffect(() => {
     const fetchRecetas = async () => {
       try {
+        // `/recetas/recetas` es solo-admin: sin esta cabecera responde
+        // 401, que es indistinguible de una sesión vencida y terminaba
+        // sacando al admin de la pantalla.
         const res = await fetch(`${API_BASE}/recetas/recetas`, {
           method: "GET",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${userToken}`,
           },
         });
         const data = await res.json();
@@ -42,8 +46,10 @@ export default function Costeorecetas() {
       }
     };
 
-    fetchRecetas();
-  }, []);
+    // Espera a tener el token: si sale sin él, el 401 resultante hace
+    // que la app crea que la sesión murió.
+    if (userToken) fetchRecetas();
+  }, [userToken]);
 
   const handleDelete = async (recetaId) => {
     const result = await Swal.fire({

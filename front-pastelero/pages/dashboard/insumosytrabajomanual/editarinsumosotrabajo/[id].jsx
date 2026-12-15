@@ -26,13 +26,16 @@ export default function EditarInsumoPage() {
   const { id } = router.query;
   const [insumo, setInsumo] = useState(null);
   const [error, setError] = useState("");
+  const { userToken } = useAuth();
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !userToken) return;
     let vivo = true;
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/insumos/${id}`);
+        const res = await fetch(`${API_BASE}/insumos/${id}`, {
+          headers: { Authorization: `Bearer ${userToken}` },
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (vivo) setInsumo(data?.data || data);
@@ -41,7 +44,7 @@ export default function EditarInsumoPage() {
       }
     })();
     return () => { vivo = false; };
-  }, [id]);
+  }, [id, userToken]);
 
   if (error) return <p className="p-8 text-center text-text">{error}</p>;
   if (!insumo) return <p className="p-8 text-center text-text">Cargando insumo…</p>;

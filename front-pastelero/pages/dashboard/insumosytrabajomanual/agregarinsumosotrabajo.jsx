@@ -38,7 +38,9 @@ export default function NuevaReceta() {
     setSearchBusy(true);
     debounceRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`${API_BASE}/insumos/buscar-similares?q=${encodeURIComponent(q)}`);
+        const res = await fetch(`${API_BASE}/insumos/buscar-similares?q=${encodeURIComponent(q)}`, {
+          headers: { Authorization: `Bearer ${userToken}` },
+        });
         if (res.ok) {
           const json = await res.json();
           setSuggestions(json.data || []);

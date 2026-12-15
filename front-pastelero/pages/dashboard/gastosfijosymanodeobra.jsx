@@ -39,7 +39,12 @@ export default function Conocenuestrosproductos() {
   useEffect(() => {
     const fetchCostData = async () => {
       try {
-        const response = await fetch(`${API_BASE}/costs`);
+        // Sin esta cabecera, `/costs` responde 401 y la pantalla
+        // quedaba mostrando "Costos fijos: 0 MXN" — además de hacer
+        // creer a la app que la sesión había muerto.
+        const response = await fetch(`${API_BASE}/costs`, {
+          headers: { Authorization: `Bearer ${userToken}` },
+        });
         if (!response.ok) {
           throw new Error(`HTTP error! status: ${response.status}`);
         }
@@ -51,8 +56,10 @@ export default function Conocenuestrosproductos() {
       }
     };
 
-    fetchCostData();
-  }, [API_BASE]);
+    // Espera a tener el token: si sale sin él, el 401 resultante hace
+    // que la app crea que la sesión murió.
+    if (userToken) fetchCostData();
+  }, [API_BASE, userToken]);
 
   const onSubmit = async (data) => {
     try {
