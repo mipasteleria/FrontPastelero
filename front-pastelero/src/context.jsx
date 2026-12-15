@@ -24,6 +24,22 @@ function urlDeNuestraApi(url) {
   return Boolean(API_BASE) && typeof url === "string" && url.startsWith(API_BASE);
 }
 
+/**
+ * Una cabecera `Authorization` que no lleva token de verdad.
+ *
+ * Las pantallas arman la cabecera con `Bearer ${userToken}`. Si en ese
+ * render `userToken` todavía es null (o se limpió al morir la sesión),
+ * la plantilla produce literalmente "Bearer null" — una cabecera que
+ * parece válida pero que el servidor rechaza con "Failed to authenticate
+ * token", el mismo mensaje de un token corrupto. Eso mandaba a buscar el
+ * problema al lugar equivocado.
+ */
+function bearerVacio(valor) {
+  if (!valor) return true;
+  const t = valor.replace(/^Bearer\s+/i, "").trim();
+  return t === "" || t === "null" || t === "undefined";
+}
+
 function conTokenSiFalta(args) {
   try {
     const token = localStorage.getItem("token");
@@ -33,15 +49,47 @@ function conTokenSiFalta(args) {
     const url = typeof input === "string" ? input : input?.url;
     if (!urlDeNuestraApi(url)) return args;
 
-    // Si ya trae Authorization (propio o de otro usuario), se respeta.
+    // Si ya trae un Authorization de verdad (propio o de otro usuario),
+    // se respeta. Un "Bearer null" no cuenta: se reemplaza por el token
+    // guardado, que es el que la pantalla quería mandar.
     const headers = new Headers(init.headers || (typeof input === "object" ? input.headers : undefined));
-    if (headers.has("Authorization")) return args;
+    if (headers.has("Authorization") && !bearerVacio(headers.get("Authorization"))) {
+      return args;
+    }
     headers.set("Authorization", `Bearer ${token}`);
 
     return [input, { ...init, headers }];
   } catch {
     /* si algo falla aquí, la petición sale tal cual iba */
     return args;
+  }
+}
+
+/**
+ * Cierra la sesión cuando el servidor dice que el token ya no sirve.
+ *
+ * El chequeo de sesión (`GET /users/me`) corre SOLO al montar la app. Un
+ * token dura 8 h, así que si vence con la pestaña abierta, la pantalla
+ * se sigue viendo normal — con el nombre del usuario y el botón "Cerrar
+ * sesión" — y cada acción falla con "Failed to authenticate token" sin
+ * explicar que hay que volver a entrar.
+ *
+ * Solo actúa si creíamos tener sesión (hay token guardado): así un
+ * cliente anónimo que toque un endpoint protegido nunca acaba en /login.
+ */
+function sesionMuertaSiHace401(res, url) {
+  try {
+    if (res.status !== 401 || !urlDeNuestraApi(url)) return;
+    if (!localStorage.getItem("token")) return;
+    localStorage.removeItem("token");
+    // El motivo va en sessionStorage y no en la URL porque AdminGuard
+    // también redirige a /login al quedarse sin sesión, y gana la
+    // carrera: se llevaría el `?sesion=expirada` por delante.
+    sessionStorage.setItem("sesionExpirada", "1");
+    if (window.location.pathname === "/login") return;
+    window.location.replace("/login");
+  } catch {
+    /* no poder redirigir nunca debe romper la petición */
   }
 }
 
@@ -111,13 +159,6 @@ export function AuthProvider({ children }) {
     }
   }, [clearAuth]);
 
-  useEffect(() => {
-    const token = typeof window !== "undefined"
-      ? localStorage.getItem("token")
-      : null;
-    fetchMe(token);
-  }, [fetchMe]);
-
   // ── Renovación deslizante de sesión ──
   //
   // El back devuelve un token fresco en la cabecera `X-Token-Renovado`
@@ -144,6 +185,8 @@ export function AuthProvider({ children }) {
       } catch {
         /* una cabecera ilegible nunca debe romper la petición */
       }
+      const [input] = args;
+      sesionMuertaSiHace401(res, typeof input === "string" ? input : input?.url);
       return res;
     };
 
@@ -170,21 +213,42 @@ export function AuthProvider({ children }) {
       return config;
     });
 
-    axios.interceptors.response.use((res) => {
-      try {
-        const nuevo = res?.headers?.["x-token-renovado"];
-        if (nuevo && nuevo !== localStorage.getItem("token")) {
-          localStorage.setItem("token", nuevo);
-          setUserToken(nuevo);
+    axios.interceptors.response.use(
+      (res) => {
+        try {
+          const nuevo = res?.headers?.["x-token-renovado"];
+          if (nuevo && nuevo !== localStorage.getItem("token")) {
+            localStorage.setItem("token", nuevo);
+            setUserToken(nuevo);
+          }
+        } catch {
+          /* una cabecera ilegible nunca debe romper la respuesta */
         }
-      } catch {
-        /* una cabecera ilegible nunca debe romper la respuesta */
+        return res;
+      },
+      (error) => {
+        // axios manda los 401 por el carril de error, no por el de éxito.
+        if (error?.response) {
+          sesionMuertaSiHace401(error.response, error.config?.url);
+        }
+        return Promise.reject(error);
       }
-      return res;
-    });
+    );
 
     window.__axiosAuth = true;
   }, []);
+
+  // Va DESPUÉS de instalar los interceptores, a propósito: React corre
+  // los efectos en orden de declaración, y si el chequeo de sesión sale
+  // antes, su `fetch` usa el original — sin token inyectado, sin
+  // renovación y sin detección de 401. Justo la llamada que más
+  // necesita ese manejo se lo estaba saltando.
+  useEffect(() => {
+    const token = typeof window !== "undefined"
+      ? localStorage.getItem("token")
+      : null;
+    fetchMe(token);
+  }, [fetchMe]);
 
   const login = async (token) => {
     localStorage.setItem("token", token);

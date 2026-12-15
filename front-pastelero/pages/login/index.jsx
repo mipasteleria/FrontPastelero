@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { poppins, sofia } from "@/src/lib/fonts";
 import Image from "next/image";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { useRouter } from "next/router";
 import Swal from 'sweetalert2';
@@ -19,7 +19,21 @@ export default function Login() {
   const router = useRouter();
   const [error, setError] = useState("");
   const { login } = useAuth();
-  
+
+  // Llegó aquí porque el servidor rechazó su token a media sesión, no
+  // porque haya querido salir. Sin este aviso parecía que la app lo
+  // había sacado sin razón.
+  //
+  // La marca NO se borra al leerla: al expirar la sesión redirigen dos
+  // cosas a la vez (AdminGuard por router, y el manejo de 401 por
+  // window.location), así que esta página se monta dos veces. Si el
+  // primer montaje consumiera la marca, el segundo ya no mostraría
+  // nada. Se borra al iniciar sesión, que es cuando deja de aplicar.
+  const [sesionExpirada, setSesionExpirada] = useState(false);
+  useEffect(() => {
+    setSesionExpirada(Boolean(sessionStorage.getItem("sesionExpirada")));
+  }, []);
+
   const navigate = () => {
     router.push('/');
     window.location.reload();
@@ -44,6 +58,7 @@ export default function Login() {
           timer: 2000,
           timerProgressBar: true,
         }).then(async () => {
+          sessionStorage.removeItem("sesionExpirada");
           await login(json.token);
           router.push("/");
         });
@@ -101,6 +116,12 @@ export default function Login() {
       <h1 className={`text-text text-2xl mt-10 ${poppins.className}`}>
         Ingresar
       </h1>
+
+      {sesionExpirada && (
+        <p className="w-11/12 md:w-10/12 lg:w-6/12 mt-6 -mb-4 bg-rose-100 border border-accent text-text text-center p-4 rounded-xl">
+          Tu sesión expiró. Vuelve a entrar para seguir trabajando.
+        </p>
+      )}
       <form
         className="w-11/12 md:w-10/12 lg:w-6/12 my-10 bg-rose-100 border border-accent p-6 rounded-xl shadow-xl"
         onSubmit={handleSubmit(onSubmit)}
