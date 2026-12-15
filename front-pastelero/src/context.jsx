@@ -65,22 +65,60 @@ function conTokenSiFalta(args) {
   }
 }
 
+// `fetch` original, guardado antes de envolverlo. Se usa para verificar
+// la sesión sin volver a entrar al interceptor (evita recursión).
+let fetchOriginal = null;
+let verificandoSesion = false;
+
 /**
- * Cierra la sesión cuando el servidor dice que el token ya no sirve.
+ * Cierra la sesión SOLO cuando el token de verdad dejó de servir.
  *
- * El chequeo de sesión (`GET /users/me`) corre SOLO al montar la app. Un
+ * El chequeo de sesión (`GET /users/me`) corre solo al montar la app. Un
  * token dura 8 h, así que si vence con la pestaña abierta, la pantalla
  * se sigue viendo normal — con el nombre del usuario y el botón "Cerrar
- * sesión" — y cada acción falla con "Failed to authenticate token" sin
- * explicar que hay que volver a entrar.
+ * sesión" — y cada acción falla sin explicar que hay que volver a entrar.
+ *
+ * Pero un 401 suelto NO alcanza para concluir que la sesión murió: un
+ * endpoint puede responder 401 por sus propios motivos, y sacar al
+ * usuario por eso es peor que el problema original — pierde lo que
+ * estaba capturando. Así que ante un 401 se vuelve a preguntar por
+ * `/users/me`: si contesta bien, la sesión vive y aquí no pasó nada; el
+ * error lo muestra la pantalla como cualquier otro.
  *
  * Solo actúa si creíamos tener sesión (hay token guardado): así un
  * cliente anónimo que toque un endpoint protegido nunca acaba en /login.
  */
-function sesionMuertaSiHace401(res, url) {
+async function sesionMuertaSiHace401(res, url) {
   try {
     if (res.status !== 401 || !urlDeNuestraApi(url)) return;
-    if (!localStorage.getItem("token")) return;
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    // Si el que falló fue el propio chequeo de sesión, no hay nada que
+    // reconfirmar: el veredicto ya es ese.
+    const esChequeoDeSesion = url.startsWith(`${API_BASE}/users/me`);
+    if (!esChequeoDeSesion) {
+      if (verificandoSesion) return;
+      verificandoSesion = true;
+      try {
+        const r = await (fetchOriginal || fetch)(`${API_BASE}/users/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (r.ok) {
+          // La sesión está viva: el 401 era de ese endpoint, no del token.
+          console.warn(
+            `[sesión] ${url} respondió 401 pero la sesión sigue válida. No se cierra sesión.`
+          );
+          return;
+        }
+      } catch {
+        // Sin red no se puede concluir nada: mejor no sacar a nadie.
+        return;
+      } finally {
+        verificandoSesion = false;
+      }
+    }
+
     localStorage.removeItem("token");
     // El motivo va en sessionStorage y no en la URL porque AdminGuard
     // también redirige a /login al quedarse sin sesión, y gana la
@@ -172,6 +210,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (typeof window === "undefined" || window.__fetchRenovacion) return;
     const original = window.fetch.bind(window);
+    fetchOriginal = original;
 
     window.fetch = async (...args) => {
       args = conTokenSiFalta(args);
