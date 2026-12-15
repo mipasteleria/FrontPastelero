@@ -139,6 +139,7 @@ export default function Login() {
                 <li>Token emitido: <b>{diag.emitido}</b> (hace {diag.minutosDesdeQueSeEmitio} min)</li>
                 <li>Token expira: <b>{diag.expira}</b> (le quedaban {diag.minutosDeVidaQueLeQuedaban} min)</li>
                 <li>Reloj de esta computadora: <b>{diag.relojDelNavegador}</b></li>
+                <li>Último inicio de sesión aquí: <b>{diag.ultimoLogin}</b></li>
               </ul>
             </details>
           )}

@@ -102,6 +102,10 @@ function guardarDiagnostico(token, url) {
       minutosDeVidaQueLeQuedaban: p?.exp ? Math.round((p.exp * 1000 - ahora) / 60000) : null,
       minutosDesdeQueSeEmitio: p?.iat ? Math.round((ahora - p.iat * 1000) / 60000) : null,
       relojDelNavegador: new Date(ahora).toLocaleString(),
+      ultimoLogin: (() => {
+        const t = Number(localStorage.getItem("ultimoLogin"));
+        return t ? `${new Date(t).toLocaleString()} (hace ${Math.round((ahora - t) / 60000)} min)` : "(nunca en este navegador)";
+      })(),
     }));
   } catch {
     /* no poder diagnosticar nunca debe estorbar */
@@ -371,6 +375,10 @@ export function AuthProvider({ children }) {
 
   const login = async (token) => {
     localStorage.setItem("token", token);
+    // Marca de cuándo se entró de verdad. Sin esto no se puede
+    // distinguir "el token murió por viejo" de "se guardó uno nuevo y
+    // aun así fue rechazado", que son fallas muy distintas.
+    try { localStorage.setItem("ultimoLogin", String(Date.now())); } catch {}
     setLoading(true);
     await fetchMe(token);
   };
