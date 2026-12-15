@@ -112,6 +112,37 @@ function guardarDiagnostico(token, url) {
   }
 }
 
+/** `exp` del token en milisegundos, o null si no se puede leer. */
+function expDe(token) {
+  try {
+    const p = JSON.parse(atob(token.split(".")[1]));
+    return p?.exp ? p.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ¿Vale la pena guardar este token renovado?
+ *
+ * Hace falta preguntarlo porque la cabecera `X-Token-Renovado` viaja en
+ * respuestas que el navegador puede guardar en caché. Al reutilizar una
+ * respuesta vieja, la cabecera trae un token viejo — y guardarlo a
+ * ciegas pisaba el token recién obtenido al iniciar sesión. Ese era el
+ * origen de los cierres de sesión: se entraba bien y un minuto después
+ * el navegador tenía otra vez un token de días atrás, ya vencido.
+ *
+ * Solo se acepta si todavía sirve y si de verdad dura más que el actual.
+ */
+function tokenRenovadoEsMejor(nuevo, actual) {
+  const expNuevo = expDe(nuevo);
+  if (!expNuevo || expNuevo <= Date.now()) return false;
+  if (!actual) return true;
+  const expActual = expDe(actual);
+  if (!expActual) return true;
+  return expNuevo > expActual;
+}
+
 function tokenYaVencio(token) {
   try {
     const payload = JSON.parse(atob(token.split(".")[1]));
@@ -301,7 +332,8 @@ export function AuthProvider({ children }) {
       const res = await original(...args);
       try {
         const nuevo = res.headers?.get?.("X-Token-Renovado");
-        if (nuevo && nuevo !== localStorage.getItem("token")) {
+        const actual = localStorage.getItem("token");
+        if (nuevo && nuevo !== actual && tokenRenovadoEsMejor(nuevo, actual)) {
           localStorage.setItem("token", nuevo);
           setUserToken(nuevo);
         }
@@ -340,7 +372,8 @@ export function AuthProvider({ children }) {
       (res) => {
         try {
           const nuevo = res?.headers?.["x-token-renovado"];
-          if (nuevo && nuevo !== localStorage.getItem("token")) {
+          const actual = localStorage.getItem("token");
+          if (nuevo && nuevo !== actual && tokenRenovadoEsMejor(nuevo, actual)) {
             localStorage.setItem("token", nuevo);
             setUserToken(nuevo);
           }
