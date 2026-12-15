@@ -83,6 +83,31 @@ let verificandoSesion = false;
  * Ante la duda (token ilegible, sin `exp`) se asume que NO está vencido:
  * preferimos dejar a alguien dentro viendo un error a sacarlo sin causa.
  */
+/**
+ * Deja en sessionStorage el porqué de un cierre de sesión, para poder
+ * mostrarlo en /login después de la recarga.
+ *
+ * Guarda fechas y duraciones, nunca el token ni su firma.
+ */
+function guardarDiagnostico(token, url) {
+  try {
+    let p = null;
+    try { p = JSON.parse(atob(token.split(".")[1])); } catch { /* ilegible */ }
+    const ahora = Date.now();
+    sessionStorage.setItem("sesionDiag", JSON.stringify({
+      endpoint: String(url || "").replace(API_BASE, ""),
+      rol: p?.role ?? "(ilegible)",
+      emitido: p?.iat ? new Date(p.iat * 1000).toLocaleString() : "(sin dato)",
+      expira: p?.exp ? new Date(p.exp * 1000).toLocaleString() : "(sin dato)",
+      minutosDeVidaQueLeQuedaban: p?.exp ? Math.round((p.exp * 1000 - ahora) / 60000) : null,
+      minutosDesdeQueSeEmitio: p?.iat ? Math.round((ahora - p.iat * 1000) / 60000) : null,
+      relojDelNavegador: new Date(ahora).toLocaleString(),
+    }));
+  } catch {
+    /* no poder diagnosticar nunca debe estorbar */
+  }
+}
+
 function tokenYaVencio(token) {
   try {
     const payload = JSON.parse(atob(token.split(".")[1]));
@@ -157,6 +182,11 @@ async function sesionMuertaSiHace401(res, url) {
       return;
     }
 
+    // Se guarda el porqué ANTES de redirigir: la recarga borra la
+    // consola, así que si no sobrevive aquí, la evidencia se pierde —
+    // que es justo lo que venía pasando al intentar diagnosticarlo.
+    guardarDiagnostico(token, url);
+
     localStorage.removeItem("token");
     // El motivo va en sessionStorage y no en la URL porque AdminGuard
     // también redirige a /login al quedarse sin sesión, y gana la
@@ -217,11 +247,14 @@ export function AuthProvider({ children }) {
         // quién es el usuario, así que se trata como sesión cerrada.
         // Pero si el token NO había vencido, dejamos constancia: es la
         // pista de que algo lo está invalidando antes de tiempo.
-        if (res.status === 401 && !tokenYaVencio(token)) {
-          console.error(
-            "[sesión] ANOMALÍA: /users/me rechazó (401) un token que todavía NO ha vencido. " +
-            "Esto no es una expiración normal."
-          );
+        if (res.status === 401) {
+          guardarDiagnostico(token, `${API_BASE}/users/me`);
+          if (!tokenYaVencio(token)) {
+            console.error(
+              "[sesión] ANOMALÍA: /users/me rechazó (401) un token que todavía NO ha vencido. " +
+              "Esto no es una expiración normal."
+            );
+          }
         }
         localStorage.removeItem("token");
         clearAuth();

@@ -30,8 +30,16 @@ export default function Login() {
   // primer montaje consumiera la marca, el segundo ya no mostraría
   // nada. Se borra al iniciar sesión, que es cuando deja de aplicar.
   const [sesionExpirada, setSesionExpirada] = useState(false);
+  // Detalle técnico de por qué se cerró la sesión. Es temporal, para
+  // dar con la causa de los cierres inesperados: la recarga borra la
+  // consola, así que el dato tiene que viajar y mostrarse aquí.
+  const [diag, setDiag] = useState(null);
   useEffect(() => {
     setSesionExpirada(Boolean(sessionStorage.getItem("sesionExpirada")));
+    try {
+      const d = sessionStorage.getItem("sesionDiag");
+      if (d) setDiag(JSON.parse(d));
+    } catch { /* un diagnóstico ilegible no debe estorbar el login */ }
   }, []);
 
   const navigate = () => {
@@ -118,9 +126,23 @@ export default function Login() {
       </h1>
 
       {sesionExpirada && (
-        <p className="w-11/12 md:w-10/12 lg:w-6/12 mt-6 -mb-4 bg-rose-100 border border-accent text-text text-center p-4 rounded-xl">
-          Tu sesión expiró. Vuelve a entrar para seguir trabajando.
-        </p>
+        <div className="w-11/12 md:w-10/12 lg:w-6/12 mt-6 -mb-4 bg-rose-100 border border-accent text-text p-4 rounded-xl">
+          <p className="text-center">
+            Tu sesión expiró. Vuelve a entrar para seguir trabajando.
+          </p>
+          {diag && (
+            <details className="mt-3 text-xs">
+              <summary className="cursor-pointer">Detalle técnico (para reportar)</summary>
+              <ul className="mt-2 space-y-1">
+                <li>Pantalla/petición: <b>{diag.endpoint}</b></li>
+                <li>Rol de la cuenta: <b>{diag.rol}</b></li>
+                <li>Token emitido: <b>{diag.emitido}</b> (hace {diag.minutosDesdeQueSeEmitio} min)</li>
+                <li>Token expira: <b>{diag.expira}</b> (le quedaban {diag.minutosDeVidaQueLeQuedaban} min)</li>
+                <li>Reloj de esta computadora: <b>{diag.relojDelNavegador}</b></li>
+              </ul>
+            </details>
+          )}
+        </div>
       )}
       <form
         className="w-11/12 md:w-10/12 lg:w-6/12 my-10 bg-rose-100 border border-accent p-6 rounded-xl shadow-xl"
