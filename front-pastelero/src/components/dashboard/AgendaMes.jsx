@@ -18,7 +18,7 @@ const PRINT_PATH = {
 };
 const DETALLE_PATH = {
   galletas: (id) => `/dashboard/pedidos-galletas/${id}`,
-  postres: () => `/dashboard/postres`,
+  postres: (id) => `/dashboard/pedidos-postres/${id}`,
   vintage: (id) => `/dashboard/pedidos-vintage/${id}`,
   cotizacion: (id) => `/dashboard/cotizaciones-personalizadas/${id}`,
 };
