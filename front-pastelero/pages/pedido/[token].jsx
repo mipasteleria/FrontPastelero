@@ -118,7 +118,24 @@ export default function ComprobantePedido() {
               <table className="w-full text-sm">
                 <tbody>
                   {(p.items || []).map((it, i) => (
-                    <tr key={i} className="border-b last:border-0">
+                    <tr key={i} className="border-b last:border-0 align-middle">
+                      <td className="py-2 pr-2 w-14">
+                        {/* La foto confirma mejor que el nombre que sí es lo
+                            que encargó. Si el postre no tiene imagen en el
+                            catálogo, se deja el hueco vacío en vez de un
+                            icono de imagen rota. */}
+                        {it.imagenUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={it.imagenUrl}
+                            alt={it.nombre}
+                            className="w-12 h-12 rounded-lg object-cover bg-gray-100"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-lg bg-gray-100" />
+                        )}
+                      </td>
                       <td className="py-2">
                         {it.nombre}
                         <span className="text-xs text-gray-400"> × {it.cantidad}</span>
