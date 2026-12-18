@@ -163,12 +163,23 @@ export default function ComprobantePedido() {
                   <span>Anticipo recibido</span><span>− {money(p.anticipo)}</span>
                 </div>
               )}
+              {/* Un saldo negativo pasa cuando el pedido se corrigió a la
+                  baja después de que la clienta ya había pagado. Decirlo
+                  es mejor que esconderlo: ella ya sabe cuánto dio. */}
               <div
                 className="flex justify-between font-semibold"
-                style={{ color: p.saldo > 0 ? "#B45309" : "#059669" }}
+                // Verde solo cuando ya no hay nada pendiente. Una devolución
+                // también está pendiente, aunque le toque a la pastelería.
+                style={{ color: p.saldo === 0 ? "#059669" : "#B45309" }}
               >
-                <span>{p.saldo > 0 ? "Pendiente por pagar" : "Pagado"}</span>
-                <span>{p.saldo > 0 ? money(p.saldo) : "✓"}</span>
+                <span>
+                  {p.saldo > 0
+                    ? "Pendiente por pagar"
+                    : p.saldo < 0
+                    ? "Te devolvemos"
+                    : "Pagado"}
+                </span>
+                <span>{p.saldo === 0 ? "✓" : money(Math.abs(p.saldo))}</span>
               </div>
             </div>
 

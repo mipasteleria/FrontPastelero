@@ -127,6 +127,13 @@ export default function DetallePedidoPostre() {
             {ESTADOS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
           <a
+            href={`/dashboard/pedidos-postres/nuevo?editar=${p._id}`}
+            className="px-4 py-2 rounded-full text-sm font-semibold border"
+            style={{ color: "var(--burdeos, #540027)", borderColor: "var(--burdeos, #540027)" }}
+          >
+            ✏️ Corregir
+          </a>
+          <a
             href={`/dashboard/postres/imprimir?ids=${p._id}`}
             target="_blank"
             rel="noopener noreferrer"
