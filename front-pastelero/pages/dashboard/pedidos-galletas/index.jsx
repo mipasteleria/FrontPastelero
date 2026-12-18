@@ -227,9 +227,15 @@ export default function PedidosGalletas() {
 
             {/* Quick actions */}
             <div className="quick-actions" style={{ display: "flex", gap: 8, marginBottom: "1rem", flexWrap: "wrap" }}>
+              <Link
+                href="/dashboard/pedidos-galletas/nuevo"
+                style={{ padding: "10px 18px", borderRadius: "var(--r-pill)", background: "var(--burdeos)", color: "#fff", fontWeight: 700, fontSize: "0.85rem", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6, boxShadow: "var(--shadow-sm)" }}
+              >
+                + Agendar pedido
+              </Link>
               <button
                 onClick={imprimirEntregasHoy}
-                style={{ padding: "10px 18px", borderRadius: "var(--r-pill)", background: "var(--burdeos)", color: "#fff", border: "none", fontWeight: 700, fontSize: "0.85rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, boxShadow: "var(--shadow-sm)" }}
+                style={{ padding: "10px 18px", borderRadius: "var(--r-pill)", background: "transparent", color: "var(--burdeos)", border: "2px solid var(--burdeos)", fontWeight: 700, fontSize: "0.85rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}
               >
                 🖨️ Imprimir entregas de hoy ({entregasHoy.length})
               </button>

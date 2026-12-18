@@ -82,6 +82,57 @@ export default function PedidoDetail() {
     ? (pedido.cajas || []).reduce((s, c) => s + (c.items || []).reduce((x, it) => x + it.cantidad, 0), 0)
     : 0;
 
+  const money = (n) => `$${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString("es-MX")}`;
+  const abonado = Number(pedido?.anticipo?.monto) || 0;
+  const saldo = pedido ? Math.round((pedido.total - abonado) * 100) / 100 : 0;
+
+  const FRONT = typeof window !== "undefined" ? window.location.origin : "";
+  const enlace = pedido?.publicToken ? `${FRONT}/pedido/${pedido.publicToken}` : "";
+
+  // Mensaje listo para pegar en WhatsApp, con el enlace del comprobante
+  // para que la clienta vea su pedido sin tener cuenta.
+  const mensajeWhats = enlace
+    ? `¡Hola ${pedido.cliente?.nombre || ""}! Tu pedido en Pastelería el Ruiseñor ya quedó registrado 🌸\n\n` +
+      `Orden: ${pedido.numeroOrden}\n` +
+      `Entrega: ${formatearFechaLarga(pedido.fechaEntrega)} a las ${pedido.horaEntrega}\n` +
+      `Total: ${money(pedido.total)}${saldo > 0 ? ` (pendiente ${money(saldo)})` : " — pagado"}\n\n` +
+      `Aquí puedes ver tu comprobante:\n${enlace}`
+    : "";
+  const whatsHref = `https://wa.me/${String(pedido?.cliente?.telefono || "").replace(/\D/g, "")}?text=${encodeURIComponent(mensajeWhats)}`;
+
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(mensajeWhats);
+      Swal.fire({ icon: "success", title: "Mensaje copiado", timer: 1200, showConfirmButton: false, background: "#fff1f2", color: "#540027" });
+    } catch {
+      // Sin permiso de portapapeles (pasa en algunos navegadores): se le
+      // muestra el texto para que lo copie a mano en vez de no hacer nada.
+      Swal.fire({ title: "Copia el mensaje", input: "textarea", inputValue: mensajeWhats, background: "#fff1f2", color: "#540027" });
+    }
+  };
+
+  const registrarPago = async () => {
+    const { value: metodo } = await Swal.fire({
+      title: `Registrar ${money(saldo)}`,
+      input: "select",
+      inputOptions: { efectivo: "Efectivo", transferencia: "Transferencia", terminal: "Terminal" },
+      inputValue: "efectivo",
+      showCancelButton: true,
+      confirmButtonText: "Registrar el pago",
+      confirmButtonColor: "#540027",
+      background: "#fff1f2",
+      color: "#540027",
+    });
+    if (!metodo) return;
+    try {
+      const res = await axios.patch(`${API_BASE}/galletaPedidos/${id}/pago`, { metodo }, { headers: authHeader });
+      setPedido(res.data.data);
+      Swal.fire({ icon: "success", title: "Pago registrado", timer: 1400, showConfirmButton: false, background: "#fff1f2", color: "#540027" });
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "No se registró", text: err.response?.data?.message || err.message, background: "#fff1f2", color: "#540027" });
+    }
+  };
+
   return (
     <div className={nunito.className} style={{ minHeight: "100vh", background: "var(--bg-sunken)" }}>
       {/* CSS de impresión: oculta navegación, muestra solo el ticket */}
@@ -120,13 +171,65 @@ export default function PedidoDetail() {
                 <Link href="/dashboard/pedidos-galletas" style={{ color: "var(--text-soft)", fontSize: "0.85rem", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
                   ← Volver a la lista
                 </Link>
-                <button
-                  onClick={() => window.print()}
-                  style={{ padding: "10px 22px", borderRadius: "var(--r-pill)", background: "var(--burdeos)", color: "#fff", border: "none", fontWeight: 800, fontSize: "0.85rem", cursor: "pointer", boxShadow: "var(--shadow-sm)" }}
-                >
-                  🖨️ Imprimir
-                </button>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <Link
+                    href={`/dashboard/pedidos-galletas/nuevo?editar=${pedido._id}`}
+                    style={{ padding: "10px 22px", borderRadius: "var(--r-pill)", background: "transparent", color: "var(--burdeos)", border: "2px solid var(--burdeos)", fontWeight: 800, fontSize: "0.85rem", textDecoration: "none" }}
+                  >
+                    ✏️ Corregir
+                  </Link>
+                  <button
+                    onClick={() => window.print()}
+                    style={{ padding: "10px 22px", borderRadius: "var(--r-pill)", background: "var(--burdeos)", color: "#fff", border: "none", fontWeight: 800, fontSize: "0.85rem", cursor: "pointer", boxShadow: "var(--shadow-sm)" }}
+                  >
+                    🖨️ Imprimir
+                  </button>
+                </div>
               </div>
+
+              {/* ── Compartir con la clienta y cobrar el saldo ── */}
+              {enlace && (
+                <div className="no-print" style={{ background: "var(--bg-raised)", borderRadius: "var(--r-xl)", padding: "1.25rem", marginBottom: "1rem", boxShadow: "var(--shadow-sm)" }}>
+                  <p style={{ fontWeight: 800, color: "var(--burdeos)", marginBottom: 2 }}>Avísale a la clienta</p>
+                  <p style={{ fontSize: "0.85rem", color: "var(--text-soft)", marginBottom: 12 }}>
+                    El enlace le muestra su pedido registrado. No necesita cuenta ni correo.
+                  </p>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <a href={whatsHref} target="_blank" rel="noopener noreferrer"
+                       style={{ padding: "10px 20px", borderRadius: "var(--r-pill)", background: "#25D366", color: "#fff", fontWeight: 800, fontSize: "0.85rem", textDecoration: "none" }}>
+                      Mandar por WhatsApp
+                    </a>
+                    <button onClick={copiar}
+                      style={{ padding: "10px 20px", borderRadius: "var(--r-pill)", background: "transparent", color: "var(--burdeos)", border: "2px solid var(--border-color)", fontWeight: 800, fontSize: "0.85rem", cursor: "pointer" }}>
+                      Copiar el mensaje
+                    </button>
+                    <a href={enlace} target="_blank" rel="noopener noreferrer"
+                       style={{ padding: "10px 20px", borderRadius: "var(--r-pill)", color: "var(--burdeos)", border: "2px solid var(--border-color)", fontWeight: 800, fontSize: "0.85rem", textDecoration: "none" }}>
+                      Ver el comprobante
+                    </a>
+                  </div>
+
+                  {abonado > 0 && (
+                    <p style={{ fontSize: "0.85rem", color: "var(--text-soft)", marginTop: 12 }}>
+                      Abonado ({pedido.anticipo?.metodo || "—"}): <strong>−{money(abonado)}</strong>
+                      {" · "}
+                      {saldo > 0 ? (
+                        <>Por cobrar <strong style={{ color: "#B45309" }}>{money(saldo)}</strong></>
+                      ) : saldo < 0 ? (
+                        <>Le devuelves <strong style={{ color: "#B45309" }}>{money(Math.abs(saldo))}</strong></>
+                      ) : (
+                        <strong style={{ color: "#059669" }}>Pedido pagado</strong>
+                      )}
+                    </p>
+                  )}
+                  {saldo > 0 && (
+                    <button onClick={registrarPago}
+                      style={{ marginTop: 10, padding: "10px 22px", borderRadius: "var(--r-pill)", background: "var(--burdeos)", color: "#fff", border: "none", fontWeight: 800, fontSize: "0.85rem", cursor: "pointer" }}>
+                      Registrar el pago de {money(saldo)}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Estado actual — banner prominente (no se imprime) */}
               {(() => {
@@ -260,7 +363,12 @@ export default function PedidoDetail() {
                     {pedido.cajas?.map((caja, i) => (
                       <div key={i} style={{ background: "#fff1f2", borderRadius: "var(--r-md)", padding: "0.75rem 1rem", marginBottom: "0.5rem" }}>
                         <p style={{ fontWeight: 800, color: "var(--burdeos)", fontSize: "0.85rem", marginBottom: 4 }}>
-                          Caja {i + 1} — {caja.tamano === "12" ? "Docena (12)" : "Media docena (6)"}
+                          {/* "suelta" es un encargo directo por cantidad
+                              libre: decirle "caja" sería mentir en el ticket
+                              con el que se arma el pedido. */}
+                          {caja.tamano === "suelta"
+                            ? `Galletas sueltas (${(caja.items || []).reduce((s, it) => s + it.cantidad, 0)})`
+                            : `Caja ${i + 1} — ${caja.tamano === "12" ? "Docena (12)" : "Media docena (6)"}`}
                         </p>
                         <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: "0.85rem", color: "var(--text-soft)" }}>
                           {caja.items.map((it, j) => (

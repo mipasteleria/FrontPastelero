@@ -35,13 +35,22 @@ export default function ComprobantePedido() {
 
   useEffect(() => {
     if (!token) return;
-    fetch(`${API_BASE}/postrePedidos/public/${token}`)
-      .then(async (r) => {
-        if (!r.ok) throw new Error("no encontrado");
-        return r.json();
-      })
-      .then((j) => { setP(j.data); setEstado("listo"); })
-      .catch(() => setEstado("error"));
+    // Un solo enlace para los dos tipos de pedido: se busca en postres y,
+    // si ahí no está, en galletas. Los tokens son de 32 caracteres al azar,
+    // así que no se pisan entre sí. Para la clienta es un enlace y ya.
+    (async () => {
+      for (const ruta of ["postrePedidos", "galletaPedidos"]) {
+        try {
+          const r = await fetch(`${API_BASE}/${ruta}/public/${token}`);
+          if (!r.ok) continue;
+          const j = await r.json();
+          setP(j.data);
+          setEstado("listo");
+          return;
+        } catch { /* se intenta con el siguiente */ }
+      }
+      setEstado("error");
+    })();
   }, [token]);
 
   if (estado === "cargando") {
@@ -60,6 +69,9 @@ export default function ComprobantePedido() {
   }
 
   const cancelado = p.estado === "cancelado";
+  // Los postres traen foto; las galletas no, porque una caja lleva varios
+  // sabores. La columna se muestra solo si de verdad hay algo que enseñar.
+  const hayFotos = (p.items || []).some((it) => it.imagenUrl);
 
   return (
     <>
@@ -119,26 +131,35 @@ export default function ComprobantePedido() {
                 <tbody>
                   {(p.items || []).map((it, i) => (
                     <tr key={i} className="border-b last:border-0 align-middle">
-                      <td className="py-2 pr-2 w-14">
-                        {/* La foto confirma mejor que el nombre que sí es lo
-                            que encargó. Si el postre no tiene imagen en el
-                            catálogo, se deja el hueco vacío en vez de un
-                            icono de imagen rota. */}
-                        {it.imagenUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={it.imagenUrl}
-                            alt={it.nombre}
-                            className="w-12 h-12 rounded-lg object-cover bg-gray-100"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 rounded-lg bg-gray-100" />
-                        )}
-                      </td>
+                      {/* La columna de foto solo existe si algún renglón
+                          tiene imagen. En galletas no hay (una caja lleva
+                          varios sabores), y una columna de huecos grises
+                          se vería como fotos que no cargaron. */}
+                      {hayFotos && (
+                        <td className="py-2 pr-2 w-14">
+                          {it.imagenUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={it.imagenUrl}
+                              alt={it.nombre}
+                              className="w-12 h-12 rounded-lg object-cover bg-gray-100"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-lg bg-gray-100" />
+                          )}
+                        </td>
+                      )}
                       <td className="py-2">
                         {it.nombre}
-                        <span className="text-xs text-gray-400"> × {it.cantidad}</span>
+                        {/* Con detalle (galletas) la cantidad ya va dentro
+                            de él: "Caja de 12 × 12" sobra. */}
+                        {!it.detalle && (
+                          <span className="text-xs text-gray-400"> × {it.cantidad}</span>
+                        )}
+                        {it.detalle && (
+                          <span className="block text-xs text-gray-500">{it.detalle}</span>
+                        )}
                       </td>
                       <td className="py-2 text-right whitespace-nowrap">
                         ${Number(it.subtotal || 0).toLocaleString("es-MX")}
