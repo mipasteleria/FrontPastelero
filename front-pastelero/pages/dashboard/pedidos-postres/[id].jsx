@@ -106,6 +106,59 @@ export default function DetallePedidoPostre() {
     else Swal.fire({ icon: "error", text: j.message, background: "#fff1f2", color: "#540027" });
   };
 
+  /**
+   * Corrige el anticipo que se capturó mal. Va aparte de "Registrar el
+   * pago" a propósito: ese suma dinero que acaba de entrar, este
+   * reemplaza una cifra equivocada. Confundirlos registraría un cobro
+   * que nunca ocurrió.
+   */
+  const corregirAnticipo = async () => {
+    const { value: datos } = await Swal.fire({
+      title: "Corregir el anticipo",
+      html:
+        `<p style="font-size:14px;margin-bottom:12px">¿Cuánto te dio en realidad? Esto no registra un pago nuevo: corrige lo que ya habías capturado.</p>` +
+        `<input id="sw-monto" type="number" min="0" step="any" class="swal2-input" placeholder="Monto" value="${abonado || ""}">` +
+        `<select id="sw-metodo" class="swal2-select">
+           <option value="efectivo">Efectivo</option>
+           <option value="transferencia">Transferencia</option>
+           <option value="terminal">Terminal</option>
+         </select>`,
+      didOpen: () => {
+        const sel = document.getElementById("sw-metodo");
+        if (sel && p.anticipo?.metodo) sel.value = p.anticipo.metodo;
+      },
+      preConfirm: () => ({
+        monto: Number(document.getElementById("sw-monto").value) || 0,
+        metodo: document.getElementById("sw-metodo").value,
+      }),
+      showCancelButton: true,
+      confirmButtonText: "Guardar la corrección",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#540027",
+      background: "#fff1f2",
+      color: "#540027",
+    });
+    if (!datos) return;
+    const r = await fetch(`${API_BASE}/postrePedidos/${p._id}/anticipo`, {
+      method: "PATCH", headers: H, body: JSON.stringify(datos),
+    });
+    const j = await r.json();
+    if (!r.ok) {
+      return Swal.fire({ icon: "error", text: j.message, background: "#fff1f2", color: "#540027" });
+    }
+    setP(j.data);
+    Swal.fire({
+      icon: "success",
+      title: "Anticipo corregido",
+      text: j.saldo > 0
+        ? `Ahora quedan ${money(j.saldo)} por cobrar.`
+        : j.saldo < 0
+        ? `Con esta cifra te pagó ${money(Math.abs(j.saldo))} de más. El comprobante ya se lo dice.`
+        : "El pedido queda pagado.",
+      background: "#fff1f2", color: "#540027", confirmButtonColor: "#540027",
+    });
+  };
+
   return (
     <Marco>
       <div className="flex flex-wrap items-center justify-between gap-3 py-4">
@@ -228,10 +281,10 @@ export default function DetallePedidoPostre() {
               <Renglon k={`Abonado (${p.anticipo?.metodo || "—"})`} v={`− ${money(abonado)}`} />
             )}
             <Renglon
-              k="Por cobrar"
-              v={money(saldo)}
+              k={saldo < 0 ? "Le devuelves" : "Por cobrar"}
+              v={money(Math.abs(saldo))}
               fuerte
-              color={saldo > 0 ? "#B45309" : "#059669"}
+              color={saldo === 0 ? "#059669" : "#B45309"}
             />
           </div>
           {saldo > 0 && (
@@ -243,9 +296,17 @@ export default function DetallePedidoPostre() {
               Registrar el pago de {money(saldo)}
             </button>
           )}
-          {saldo <= 0 && (
+          {saldo === 0 && (
             <p className="mt-4 text-center text-sm font-semibold text-emerald-600">Pedido pagado</p>
           )}
+          {/* Siempre disponible: el error de captura puede aparecer
+              después de liquidar, y hasta ahí debe poder arreglarse. */}
+          <button
+            onClick={corregirAnticipo}
+            className="mt-2 w-full text-xs text-gray-500 hover:underline"
+          >
+            ¿Capturaste mal el anticipo? Corrígelo
+          </button>
         </section>
       </div>
     </Marco>

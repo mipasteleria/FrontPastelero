@@ -133,6 +133,57 @@ export default function PedidoDetail() {
     }
   };
 
+  /**
+   * Corrige el anticipo capturado mal. Aparte de "Registrar el pago":
+   * ese suma dinero que acaba de entrar, este reemplaza una cifra
+   * equivocada. Confundirlos registraría un cobro que nunca ocurrió.
+   */
+  const corregirAnticipo = async () => {
+    const { value: datos } = await Swal.fire({
+      title: "Corregir el anticipo",
+      html:
+        `<p style="font-size:14px;margin-bottom:12px">¿Cuánto te dio en realidad? Esto no registra un pago nuevo: corrige lo que ya habías capturado.</p>` +
+        `<input id="sw-monto" type="number" min="0" step="any" class="swal2-input" placeholder="Monto" value="${abonado || ""}">` +
+        `<select id="sw-metodo" class="swal2-select">
+           <option value="efectivo">Efectivo</option>
+           <option value="transferencia">Transferencia</option>
+           <option value="terminal">Terminal</option>
+         </select>`,
+      didOpen: () => {
+        const sel = document.getElementById("sw-metodo");
+        if (sel && pedido.anticipo?.metodo) sel.value = pedido.anticipo.metodo;
+      },
+      preConfirm: () => ({
+        monto: Number(document.getElementById("sw-monto").value) || 0,
+        metodo: document.getElementById("sw-metodo").value,
+      }),
+      showCancelButton: true,
+      confirmButtonText: "Guardar la corrección",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#540027",
+      background: "#fff1f2",
+      color: "#540027",
+    });
+    if (!datos) return;
+    try {
+      const res = await axios.patch(`${API_BASE}/galletaPedidos/${id}/anticipo`, datos, { headers: authHeader });
+      setPedido(res.data.data);
+      const s = res.data.saldo;
+      Swal.fire({
+        icon: "success",
+        title: "Anticipo corregido",
+        text: s > 0
+          ? `Ahora quedan ${money(s)} por cobrar.`
+          : s < 0
+          ? `Con esta cifra te pagó ${money(Math.abs(s))} de más. El comprobante ya se lo dice.`
+          : "El pedido queda pagado.",
+        background: "#fff1f2", color: "#540027", confirmButtonColor: "#540027",
+      });
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "No se guardó", text: err.response?.data?.message || err.message, background: "#fff1f2", color: "#540027" });
+    }
+  };
+
   return (
     <div className={nunito.className} style={{ minHeight: "100vh", background: "var(--bg-sunken)" }}>
       {/* CSS de impresión: oculta navegación, muestra solo el ticket */}
@@ -222,12 +273,21 @@ export default function PedidoDetail() {
                       )}
                     </p>
                   )}
-                  {saldo > 0 && (
-                    <button onClick={registrarPago}
-                      style={{ marginTop: 10, padding: "10px 22px", borderRadius: "var(--r-pill)", background: "var(--burdeos)", color: "#fff", border: "none", fontWeight: 800, fontSize: "0.85rem", cursor: "pointer" }}>
-                      Registrar el pago de {money(saldo)}
+                  <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+                    {saldo > 0 && (
+                      <button onClick={registrarPago}
+                        style={{ padding: "10px 22px", borderRadius: "var(--r-pill)", background: "var(--burdeos)", color: "#fff", border: "none", fontWeight: 800, fontSize: "0.85rem", cursor: "pointer" }}>
+                        Registrar el pago de {money(saldo)}
+                      </button>
+                    )}
+                    {/* Siempre disponible: el error de captura puede
+                        aparecer después de liquidar, y hasta ahí debe
+                        poder arreglarse. */}
+                    <button onClick={corregirAnticipo}
+                      style={{ background: "none", border: "none", color: "var(--text-muted)", fontSize: "0.78rem", cursor: "pointer", textDecoration: "underline", padding: 0 }}>
+                      ¿Capturaste mal el anticipo? Corrígelo
                     </button>
-                  )}
+                  </div>
                 </div>
               )}
 
