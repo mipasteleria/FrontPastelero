@@ -83,35 +83,6 @@ let verificandoSesion = false;
  * Ante la duda (token ilegible, sin `exp`) se asume que NO está vencido:
  * preferimos dejar a alguien dentro viendo un error a sacarlo sin causa.
  */
-/**
- * Deja en sessionStorage el porqué de un cierre de sesión, para poder
- * mostrarlo en /login después de la recarga.
- *
- * Guarda fechas y duraciones, nunca el token ni su firma.
- */
-function guardarDiagnostico(token, url) {
-  try {
-    let p = null;
-    try { p = JSON.parse(atob(token.split(".")[1])); } catch { /* ilegible */ }
-    const ahora = Date.now();
-    sessionStorage.setItem("sesionDiag", JSON.stringify({
-      endpoint: String(url || "").replace(API_BASE, ""),
-      rol: p?.role ?? "(ilegible)",
-      emitido: p?.iat ? new Date(p.iat * 1000).toLocaleString() : "(sin dato)",
-      expira: p?.exp ? new Date(p.exp * 1000).toLocaleString() : "(sin dato)",
-      minutosDeVidaQueLeQuedaban: p?.exp ? Math.round((p.exp * 1000 - ahora) / 60000) : null,
-      minutosDesdeQueSeEmitio: p?.iat ? Math.round((ahora - p.iat * 1000) / 60000) : null,
-      relojDelNavegador: new Date(ahora).toLocaleString(),
-      ultimoLogin: (() => {
-        const t = Number(localStorage.getItem("ultimoLogin"));
-        return t ? `${new Date(t).toLocaleString()} (hace ${Math.round((ahora - t) / 60000)} min)` : "(nunca en este navegador)";
-      })(),
-    }));
-  } catch {
-    /* no poder diagnosticar nunca debe estorbar */
-  }
-}
-
 /** `exp` del token en milisegundos, o null si no se puede leer. */
 function expDe(token) {
   try {
@@ -217,11 +188,6 @@ async function sesionMuertaSiHace401(res, url) {
       return;
     }
 
-    // Se guarda el porqué ANTES de redirigir: la recarga borra la
-    // consola, así que si no sobrevive aquí, la evidencia se pierde —
-    // que es justo lo que venía pasando al intentar diagnosticarlo.
-    guardarDiagnostico(token, url);
-
     localStorage.removeItem("token");
     // El motivo va en sessionStorage y no en la URL porque AdminGuard
     // también redirige a /login al quedarse sin sesión, y gana la
@@ -280,16 +246,14 @@ export function AuthProvider({ children }) {
       if (!res.ok) {
         // Aquí no hay alternativa: sin `/users/me` no se puede saber
         // quién es el usuario, así que se trata como sesión cerrada.
-        // Pero si el token NO había vencido, dejamos constancia: es la
-        // pista de que algo lo está invalidando antes de tiempo.
-        if (res.status === 401) {
-          guardarDiagnostico(token, `${API_BASE}/users/me`);
-          if (!tokenYaVencio(token)) {
-            console.error(
-              "[sesión] ANOMALÍA: /users/me rechazó (401) un token que todavía NO ha vencido. " +
-              "Esto no es una expiración normal."
-            );
-          }
+        // Si el token NO había vencido, queda constancia en consola: es
+        // la señal de que algo lo está invalidando antes de tiempo, que
+        // fue la causa de los cierres inesperados de dic 2026.
+        if (res.status === 401 && !tokenYaVencio(token)) {
+          console.error(
+            "[sesión] ANOMALÍA: /users/me rechazó (401) un token que todavía NO ha vencido. " +
+            "Esto no es una expiración normal."
+          );
         }
         localStorage.removeItem("token");
         clearAuth();
@@ -408,10 +372,6 @@ export function AuthProvider({ children }) {
 
   const login = async (token) => {
     localStorage.setItem("token", token);
-    // Marca de cuándo se entró de verdad. Sin esto no se puede
-    // distinguir "el token murió por viejo" de "se guardó uno nuevo y
-    // aun así fue rechazado", que son fallas muy distintas.
-    try { localStorage.setItem("ultimoLogin", String(Date.now())); } catch {}
     setLoading(true);
     await fetchMe(token);
   };

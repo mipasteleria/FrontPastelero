@@ -30,16 +30,8 @@ export default function Login() {
   // primer montaje consumiera la marca, el segundo ya no mostraría
   // nada. Se borra al iniciar sesión, que es cuando deja de aplicar.
   const [sesionExpirada, setSesionExpirada] = useState(false);
-  // Detalle técnico de por qué se cerró la sesión. Es temporal, para
-  // dar con la causa de los cierres inesperados: la recarga borra la
-  // consola, así que el dato tiene que viajar y mostrarse aquí.
-  const [diag, setDiag] = useState(null);
   useEffect(() => {
     setSesionExpirada(Boolean(sessionStorage.getItem("sesionExpirada")));
-    try {
-      const d = sessionStorage.getItem("sesionDiag");
-      if (d) setDiag(JSON.parse(d));
-    } catch { /* un diagnóstico ilegible no debe estorbar el login */ }
   }, []);
 
   const navigate = () => {
@@ -130,19 +122,6 @@ export default function Login() {
           <p className="text-center">
             Tu sesión expiró. Vuelve a entrar para seguir trabajando.
           </p>
-          {diag && (
-            <details open className="mt-3 text-xs">
-              <summary className="cursor-pointer">Detalle técnico (para reportar)</summary>
-              <ul className="mt-2 space-y-1">
-                <li>Pantalla/petición: <b>{diag.endpoint}</b></li>
-                <li>Rol de la cuenta: <b>{diag.rol}</b></li>
-                <li>Token emitido: <b>{diag.emitido}</b> (hace {diag.minutosDesdeQueSeEmitio} min)</li>
-                <li>Token expira: <b>{diag.expira}</b> (le quedaban {diag.minutosDeVidaQueLeQuedaban} min)</li>
-                <li>Reloj de esta computadora: <b>{diag.relojDelNavegador}</b></li>
-                <li>Último inicio de sesión aquí: <b>{diag.ultimoLogin}</b></li>
-              </ul>
-            </details>
-          )}
         </div>
       )}
       <form
