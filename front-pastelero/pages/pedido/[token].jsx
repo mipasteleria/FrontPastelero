@@ -29,9 +29,13 @@ const ESTADO_TEXTO = {
  */
 export default function ComprobantePedido() {
   const router = useRouter();
-  const { token } = router.query;
+  const { token, pago } = router.query;
   const [p, setP] = useState(null);
   const [estado, setEstado] = useState("cargando");
+  // En cuál de las dos colecciones se encontró. Hace falta para saber a
+  // qué ruta pedirle el cobro del saldo; la clienta nunca lo ve.
+  const [ruta, setRuta] = useState("");
+  const [cobrando, setCobrando] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -39,12 +43,13 @@ export default function ComprobantePedido() {
     // si ahí no está, en galletas. Los tokens son de 32 caracteres al azar,
     // así que no se pisan entre sí. Para la clienta es un enlace y ya.
     (async () => {
-      for (const ruta of ["postrePedidos", "galletaPedidos"]) {
+      for (const r_ of ["postrePedidos", "galletaPedidos"]) {
         try {
-          const r = await fetch(`${API_BASE}/${ruta}/public/${token}`);
+          const r = await fetch(`${API_BASE}/${r_}/public/${token}`);
           if (!r.ok) continue;
           const j = await r.json();
           setP(j.data);
+          setRuta(r_);
           setEstado("listo");
           return;
         } catch { /* se intenta con el siguiente */ }
@@ -52,6 +57,46 @@ export default function ComprobantePedido() {
       setEstado("error");
     })();
   }, [token]);
+
+  /**
+   * Al volver de Stripe, el saldo todavía puede verse pendiente: quien lo
+   * abona es el webhook, que llega por su cuenta unos instantes después.
+   * Se recarga el comprobante una vez a los 3 segundos para que la clienta
+   * vea su pago reflejado sin tener que refrescar ella.
+   *
+   * Si el webhook tardara más, el aviso de arriba ya le dice que su pago
+   * sí se registró — no se queda pensando que no pasó nada.
+   */
+  useEffect(() => {
+    if (pago !== "listo" || !token || !ruta) return;
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`${API_BASE}/${ruta}/public/${token}`);
+        if (r.ok) setP((await r.json()).data);
+      } catch { /* el aviso ya explica que puede tardar */ }
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [pago, token, ruta]);
+
+  /**
+   * Manda a la clienta a pagar su saldo en Stripe.
+   *
+   * El importe no se manda desde aquí: lo calcula el servidor a partir del
+   * pedido. Esta página es pública, y un monto que viniera del navegador
+   * se podría alterar antes de llegar al cobro.
+   */
+  async function pagarEnLinea() {
+    setCobrando(true);
+    try {
+      const r = await fetch(`${API_BASE}/${ruta}/public/${token}/pagar-saldo`, { method: "POST" });
+      const j = await r.json();
+      if (!r.ok || !j.url) throw new Error(j.message || "No se pudo abrir el pago");
+      window.location.href = j.url;
+    } catch (e) {
+      alert(e.message || "No se pudo abrir el pago. Intenta de nuevo o escríbenos por WhatsApp.");
+      setCobrando(false);
+    }
+  }
 
   if (estado === "cargando") {
     return <Centro><p className="text-gray-400">Cargando tu comprobante…</p></Centro>;
@@ -93,6 +138,29 @@ export default function ComprobantePedido() {
           </div>
 
           <div className="px-6 py-5 space-y-5">
+            {/* Vuelta de Stripe. El pago lo confirma el webhook, que llega
+                un momento después, así que el saldo de abajo puede tardar
+                unos segundos en actualizarse. Decirlo evita que la clienta
+                crea que su pago se perdió y lo intente otra vez. */}
+            {pago === "listo" && (
+              <div
+                className="rounded-xl px-4 py-3 text-sm print:hidden"
+                style={{ background: "#6FC9A822", color: "#047857" }}
+              >
+                <b>¡Listo, recibimos tu pago!</b> Si abajo todavía ves saldo
+                pendiente, dale unos segundos: se actualiza solo.
+              </div>
+            )}
+            {pago === "cancelado" && (
+              <div
+                className="rounded-xl px-4 py-3 text-sm print:hidden"
+                style={{ background: "#FFF4E5", color: "#B45309" }}
+              >
+                No se hizo ningún cargo. Puedes intentarlo de nuevo o pagar
+                cuando recibas tu pedido.
+              </div>
+            )}
+
             <div className="flex justify-between items-start">
               <div>
                 <p className="text-xs text-gray-500">Número de orden</p>
@@ -203,6 +271,43 @@ export default function ComprobantePedido() {
                 <span>{p.saldo === 0 ? "✓" : money(Math.abs(p.saldo))}</span>
               </div>
             </div>
+
+            {/* Formas de pagar lo que falta.
+                Aparece solo si hay saldo. El encabezado dice primero que
+                puede pagar al recibir, porque es lo que la mayoría hace y
+                no queremos que el comprobante se lea como un cobro. Lo de
+                abajo son opciones para quien prefiera adelantarlo.
+                La transferencia va de primera por decisión de la dueña:
+                la tarjeta le cuesta comisión de pasarela. */}
+            {p.saldo > 0 && p.estado !== "cancelado" && (
+              <div className="pt-3 border-t print:hidden">
+                <p className="text-sm text-gray-600 mb-3">
+                  Puedes pagar el resto cuando recibas tu pedido. Si prefieres
+                  adelantarlo:
+                </p>
+
+                <a
+                  href={`https://wa.me/523329295129?text=${encodeURIComponent(
+                    `Hola, quiero los datos para transferir el saldo de mi pedido ${p.numeroOrden}.`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block w-full px-5 py-3 rounded-full text-sm font-semibold text-white text-center"
+                  style={{ background: "var(--burdeos, #540027)" }}
+                >
+                  Pedir datos de transferencia
+                </a>
+
+                <button
+                  onClick={pagarEnLinea}
+                  disabled={cobrando}
+                  className="w-full mt-2 py-2 text-sm underline disabled:opacity-50"
+                  style={{ color: "var(--burdeos, #540027)" }}
+                >
+                  {cobrando ? "Abriendo el pago…" : "o paga con tarjeta en línea"}
+                </button>
+              </div>
+            )}
 
             {p.notas && (
               <div className="pt-3 border-t">
