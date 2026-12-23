@@ -10,7 +10,7 @@
  */
 
 /** Dirección para mostrar a clientas y en los tickets. */
-export const STORE_ADDRESS = "Manuel Acuña 1511-2, Guadalajara, Jal.";
+export const STORE_ADDRESS = "C. Manuel Acuña 1511-2, Santa Tere, 44200 Guadalajara, Jal.";
 
 /** Teléfono de contacto, como se escribe. */
 export const STORE_PHONE = "33 2929 5129";
