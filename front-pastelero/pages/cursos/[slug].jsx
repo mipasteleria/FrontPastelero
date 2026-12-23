@@ -6,6 +6,7 @@ import WebFooter from "@/src/components/WebFooter";
 import VideoPlayer from "@/src/components/cursos/VideoPlayer";
 import { sofia, nunito } from "@/src/lib/fonts";
 import { useAuth } from "@/src/context";
+import { STORE_ADDRESS } from "@/src/lib/negocio";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -138,7 +139,10 @@ export default function CursoDetalle() {
                 <p style={{ fontSize: "1.7rem", fontWeight: 800, color: "var(--burdeos)" }}>${Number(curso.precio || 0).toLocaleString("es-MX")} <span style={{ fontSize: ".8rem", color: "var(--text-soft)", fontWeight: 400 }}>MXN</span></p>
                 {curso.modalidad === "presencial" && (
                   <p style={{ fontSize: ".82rem", color: "var(--text-soft)", margin: "6px 0" }}>
-                    📍 {curso.lugar || "Taller Providencia"}{curso.fechaClase ? ` · ${new Date(curso.fechaClase).toLocaleDateString("es-MX", { day: "2-digit", month: "long", timeZone: "UTC" })}` : ""}{curso.cupo ? ` · Cupo: ${curso.cupo}` : ""}
+                    {/* Si el curso no trae lugar propio, se asume el taller.
+                        Sale de negocio.js para que no vuelva a quedarse con
+                        una dirección vieja cuando el local cambie. */}
+                    📍 {curso.lugar || STORE_ADDRESS}{curso.fechaClase ? ` · ${new Date(curso.fechaClase).toLocaleDateString("es-MX", { day: "2-digit", month: "long", timeZone: "UTC" })}` : ""}{curso.cupo ? ` · Cupo: ${curso.cupo}` : ""}
                   </p>
                 )}
                 <ul style={{ fontSize: ".82rem", color: "var(--text-soft)", margin: "10px 0", paddingLeft: 18, lineHeight: 1.7 }}>

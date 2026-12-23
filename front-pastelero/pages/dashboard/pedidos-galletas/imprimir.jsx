@@ -3,11 +3,10 @@ import { useRouter } from "next/router";
 import axios from "axios";
 import { useAuth } from "@/src/context";
 import { sofia, nunito } from "@/src/lib/fonts";
+import { STORE_ADDRESS, STORE_PHONE } from "@/src/lib/negocio";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
 
-const STORE_ADDRESS = "Calle Bogotá 2866a, Col. Providencia, Guadalajara, Jal.";
-const STORE_PHONE   = "332 929 5129";
 
 function formatearFechaLarga(d) {
   if (!d) return "";

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import Head from "next/head";
 import { poppins, sofia } from "@/src/lib/fonts";
+import { STORE_ADDRESS, STORE_MAPS_URL } from "@/src/lib/negocio";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -190,6 +191,25 @@ export default function ComprobantePedido() {
                   {[p.direccionEnvio.calleNumero, p.direccionEnvio.colonia, p.direccionEnvio.municipio]
                     .filter(Boolean).join(", ")}
                 </p>
+              )}
+              {/* Si viene a recoger, necesita saber A DÓNDE. Antes solo decía
+                  la fecha, y la dirección quedaba en el chat de WhatsApp —
+                  que para entonces ya se perdió entre mensajes.
+                  La dirección va escrita además del enlace: el comprobante
+                  se imprime y se guarda, y en papel un botón no sirve. */}
+              {p.tipoEntrega !== "envio" && (
+                <div className="mt-2">
+                  <p className="text-sm text-gray-700">{STORE_ADDRESS}</p>
+                  <a
+                    href={STORE_MAPS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm underline print:hidden"
+                    style={{ color: "var(--burdeos, #540027)" }}
+                  >
+                    Ver cómo llegar en Google Maps
+                  </a>
+                </div>
               )}
             </div>
 

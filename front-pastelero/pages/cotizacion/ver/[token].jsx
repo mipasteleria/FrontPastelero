@@ -26,6 +26,9 @@ export default function VerCotizacion() {
   const { isLoggedIn } = useAuth();
 
   const [cot, setCot] = useState(null);
+  // Estado real de pagos que calcula el backend a partir de los cobros
+  // registrados; manda sobre cualquier cuenta que hagamos aquí.
+  const [pagos, setPagos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [pagando, setPagando] = useState(false);
@@ -44,7 +47,9 @@ export default function VerCotizacion() {
   const [resenaGuardada, setResenaGuardada] = useState(false);
 
   useEffect(() => {
-    if (router.query.pago === "ok") Swal.fire({ icon: "success", title: "¡Pago recibido!", text: "Tu anticipo fue procesado. ¡Gracias!", confirmButtonColor: "#FF6F7D", background: "#fff1f2", color: "#540027" });
+    // Neutral a propósito: este retorno sirve tanto para el anticipo como
+    // para la liquidación del saldo.
+    if (router.query.pago === "ok") Swal.fire({ icon: "success", title: "¡Pago recibido!", text: "Tu pago fue procesado. ¡Gracias!", confirmButtonColor: "#FF6F7D", background: "#fff1f2", color: "#540027" });
     else if (router.query.pago === "cancelado") Swal.fire({ icon: "info", title: "Pago cancelado", text: "Puedes intentarlo de nuevo cuando quieras.", confirmButtonColor: "#FF6F7D" });
   }, [router.query.pago]);
 
@@ -55,6 +60,7 @@ export default function VerCotizacion() {
       .then(({ ok, j }) => {
         if (!ok) throw new Error(j.message || "No encontrada");
         setCot(j.data);
+        setPagos(j.pagos || null);
         setDesglosePostres(j.postresDesglose || null);
         if (j.resena) { setResena(j.resena); setEstrellas(j.resena.rating); setComentario(j.resena.texto || ""); }
       })
@@ -154,7 +160,14 @@ export default function VerCotizacion() {
   const fmt = (d, o) => d ? new Date(d).toLocaleDateString("es-MX", { ...(o || { day: "2-digit", month: "long", year: "numeric" }), timeZone: "UTC" }) : "—";
   const precio = Number(cot.precio) || 0;
   const anticipo = cot.anticipo != null ? Number(cot.anticipo) : Math.round(precio * 0.5);
+  // Saldo PROYECTADO: lo que quedaría a deber si paga solo el anticipo. Sirve
+  // para el desglose de antes de pagar, no para saber cuánto debe de verdad.
   const saldo = Math.max(precio - anticipo, 0);
+  // Saldo REAL pendiente según los cobros registrados (lo calcula el backend).
+  const saldoPendiente = Math.max(Number(pagos?.saldoPendiente) || 0, 0);
+  // El checkout solo acepta liquidar el saldo si hubo un anticipo en línea;
+  // si no, el botón no se muestra para no ofrecer algo que daría error.
+  const puedeLiquidarEnLinea = Boolean(pagos?.puedePagarSaldoEnLinea);
   const montoSel = opcionPago === "total" ? precio : anticipo;
   const vence = cot.validUntil ? new Date(cot.validUntil) : null;
   const vencida = vence ? Date.now() > vence.getTime() : false;
@@ -603,10 +616,30 @@ export default function VerCotizacion() {
                   )}
 
                   {pagado && (
-                    <div className="bankbox" style={{ background: "var(--bg-sunken)", borderColor: "var(--menta-deep)" }}>
-                      <strong style={{ color: "var(--burd)" }}>¡Pedido apartado! 🎉</strong>
-                      <div style={{ fontSize: ".85rem", color: "var(--soft)", marginTop: 4 }}>{saldo > 0 ? `Saldo pendiente: $${saldo.toLocaleString("es-MX")}.` : "Pagado en su totalidad."}</div>
-                    </div>
+                    <>
+                      <div className="bankbox" style={{ background: "var(--bg-sunken)", borderColor: "var(--menta-deep)" }}>
+                        <strong style={{ color: "var(--burd)" }}>¡Pedido apartado! 🎉</strong>
+                        <div style={{ fontSize: ".85rem", color: "var(--soft)", marginTop: 4 }}>{saldoPendiente > 0 ? `Saldo pendiente: $${saldoPendiente.toLocaleString("es-MX")}.` : "Pagado en su totalidad."}</div>
+                      </div>
+
+                      {saldoPendiente > 0 && (
+                        puedeLiquidarEnLinea ? (
+                          <div className="reco" style={{ marginTop: 12 }}>
+                            <div style={{ fontWeight: 800, color: "var(--burd)", fontFamily: "var(--font-sans-q)", marginBottom: 4 }}>💳 Liquidar saldo en línea</div>
+                            <div style={{ fontSize: ".82rem", color: "var(--soft)", fontFamily: "var(--font-sans-q)", lineHeight: 1.45 }}>
+                              Puedes liquidarlo ahora o el día de la entrega.
+                            </div>
+                            <button className="cta" disabled={pagando} onClick={() => pagarEnLinea("saldo")}>
+                              {pagando ? "Redirigiendo…" : `Pagar saldo $${saldoPendiente.toLocaleString("es-MX")}`}
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: ".82rem", color: "var(--soft)", marginTop: 10, lineHeight: 1.45 }}>
+                            Liquida el saldo el día de la entrega, o escríbenos para pagarlo por transferencia.
+                          </div>
+                        )
+                      )}
+                    </>
                   )}
 
                   {yaConfirmado && !pagado && (

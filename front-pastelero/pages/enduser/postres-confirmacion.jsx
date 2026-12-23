@@ -6,11 +6,10 @@ import NavbarAdmin from "@/src/components/navbar";
 import WebFooter from "@/src/components/WebFooter";
 import { sofia, nunito } from "@/src/lib/fonts";
 import { clearCart } from "@/src/lib/postresCart";
+import { STORE_ADDRESS, WA_NUMBER } from "@/src/lib/negocio";
 
 
 const API_BASE      = process.env.NEXT_PUBLIC_API_BASE_URL;
-const WA_NUMBER     = "523329295129";
-const STORE_ADDRESS = "Calle Bogotá 2866a, Col. Providencia, Guadalajara, Jal.";
 
 function formatearFechaLarga(d) {
   if (!d) return "";
