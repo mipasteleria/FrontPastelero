@@ -35,6 +35,7 @@ export default function Conocenuestrosproductos() {
   const galletasForm = useForm();
   const postresForm  = useForm();
   const pasarelaForm = useForm();
+  const transferenciaForm = useForm();
 
   useEffect(() => {
     const fetchCostData = async () => {
@@ -186,6 +187,53 @@ export default function Conocenuestrosproductos() {
       Swal.fire({
         title: 'Error',
         text: 'No se pudo actualizar la configuración de postres.',
+        icon: 'error',
+        timer: 2000,
+        showConfirmButton: false,
+        background: '#fff1f2',
+        color: '#540027',
+      });
+    }
+  };
+
+  // Datos de transferencia. Se guardan anidados igual que `pasarela`, así
+  // que mandar esta sección no pisa lo demás. La CLABE va tal cual la
+  // escribe, sin espacios: es lo que la clienta tiene que copiar y pegar.
+  const onSubmitTransferencia = async (data) => {
+    try {
+      const response = await fetch(`${API_BASE}/costs`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userToken}`,
+        },
+        body: JSON.stringify({
+          datosTransferencia: {
+            banco: (data.banco || "").trim(),
+            titular: (data.titular || "").trim(),
+            clabe: (data.clabe || "").replace(/\s/g, ""),
+            nota: (data.nota || "").trim(),
+            activo: Boolean(data.activo),
+          },
+        }),
+      });
+      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+      const result = await response.json();
+      setCostData((prev) => ({ ...prev, ...result }));
+      Swal.fire({
+        title: 'Datos de transferencia guardados',
+        icon: 'success',
+        timer: 2000,
+        timerProgressBar: true,
+        showConfirmButton: false,
+        background: '#fff1f2',
+        color: '#540027',
+      });
+    } catch (error) {
+      console.error('Error al actualizar datos de transferencia:', error);
+      Swal.fire({
+        title: 'Error',
+        text: 'No se pudieron guardar los datos de transferencia.',
         icon: 'error',
         timer: 2000,
         showConfirmButton: false,
@@ -565,6 +613,117 @@ export default function Conocenuestrosproductos() {
               </p>
             </div>
           </div>
+
+          {/* ── Datos para que te transfieran ───────────────────── */}
+          <div className="bg-white rounded-lg shadow-md m-4">
+            <h2 className={`text-3xl p-6 ${sofia.className}`} style={{ color: "#540027" }}>
+              🏦 Datos para que te transfieran
+            </h2>
+            <p className="text-sm px-6 mb-4" style={{ color: "#a78891" }}>
+              Cuando a una clienta le queda saldo, su comprobante le ofrece un botón
+              para ver estos datos. Los captura aquí una sola vez y ya no tienes que
+              contestar cada mensaje pidiéndolos.
+            </p>
+            <div className="mx-6 mb-4 p-3 rounded-lg text-sm" style={{ background: "#FFF8E5", border: "1px solid #F0DFA0", color: "#6B5410" }}>
+              <strong>Ten en cuenta:</strong> cualquiera que tenga el enlace del
+              comprobante puede tocar ese botón y ver estos datos. El enlace es largo
+              y al azar, y no aparece en Google, pero no es secreto. Si prefieres,
+              usa una cuenta destinada solo a cobrar.
+            </div>
+
+            <form onSubmit={transferenciaForm.handleSubmit(onSubmitTransferencia)}>
+              <div className="flex flex-col md:flex-row items-center">
+                <p className="font-bold m-4 w-32">Banco</p>
+                <div className="m-4 flex-1 w-full">
+                  <input
+                    type="text"
+                    defaultValue={costData.datosTransferencia?.banco ?? ""}
+                    key={`banco-${costData.datosTransferencia?.banco ?? ""}`}
+                    {...transferenciaForm.register("banco")}
+                    className="bg-gray-50 border border-secondary text-sm rounded-lg block w-full p-2.5"
+                    placeholder="Ej. BBVA"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col md:flex-row items-center">
+                <p className="font-bold m-4 w-32">A nombre de</p>
+                <div className="m-4 flex-1 w-full">
+                  <input
+                    type="text"
+                    defaultValue={costData.datosTransferencia?.titular ?? ""}
+                    key={`titular-${costData.datosTransferencia?.titular ?? ""}`}
+                    {...transferenciaForm.register("titular")}
+                    className="bg-gray-50 border border-secondary text-sm rounded-lg block w-full p-2.5"
+                    placeholder="Como aparece en tu cuenta"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col md:flex-row items-center">
+                <p className="font-bold m-4 w-32">CLABE</p>
+                <div className="m-4 flex-1 w-full">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    defaultValue={costData.datosTransferencia?.clabe ?? ""}
+                    key={`clabe-${costData.datosTransferencia?.clabe ?? ""}`}
+                    {...transferenciaForm.register("clabe")}
+                    className="bg-gray-50 border border-secondary text-sm rounded-lg block w-full p-2.5"
+                    placeholder="18 dígitos"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col md:flex-row items-center">
+                <p className="font-bold m-4 w-32">Nota (opcional)</p>
+                <div className="m-4 flex-1 w-full">
+                  <input
+                    type="text"
+                    defaultValue={costData.datosTransferencia?.nota ?? ""}
+                    key={`nota-${costData.datosTransferencia?.nota ?? ""}`}
+                    {...transferenciaForm.register("nota")}
+                    className="bg-gray-50 border border-secondary text-sm rounded-lg block w-full p-2.5"
+                    placeholder="Ej. Mándame el comprobante por WhatsApp"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center m-4">
+                <input
+                  type="checkbox"
+                  id="transferenciaActiva"
+                  defaultChecked={costData.datosTransferencia?.activo ?? false}
+                  key={`activo-${String(costData.datosTransferencia?.activo ?? false)}`}
+                  {...transferenciaForm.register("activo")}
+                  className="w-4 h-4 mr-3"
+                />
+                <label htmlFor="transferenciaActiva" className="text-sm font-medium">
+                  Mostrar estos datos en los comprobantes
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                className="shadow-md text-text bg-primary hover:bg-accent hover:text-white focus:ring-4 focus:outline-none font-medium rounded-lg text-sm w-96 sm:w-96 px-16 py-2.5 text-center m-4"
+              >
+                Guardar datos de transferencia
+              </button>
+            </form>
+
+            <div className="m-4 p-4 rounded-lg" style={{ background: "#fff1f2" }}>
+              <p className="text-lg font-semibold" style={{ color: "#540027" }}>Estado actual:</p>
+              <p className="text-md">
+                {costData.datosTransferencia?.activo &&
+                 costData.datosTransferencia?.banco &&
+                 costData.datosTransferencia?.titular &&
+                 costData.datosTransferencia?.clabe
+                  ? `Activos — ${costData.datosTransferencia.banco}, terminación ${String(costData.datosTransferencia.clabe).slice(-4)}`
+                  : "Apagados — el comprobante le pedirá a la clienta que te escriba"}
+              </p>
+            </div>
+          </div>
+
         </main>
         <FooterDashboard />
       </div>

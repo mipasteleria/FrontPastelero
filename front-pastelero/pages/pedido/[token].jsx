@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import Head from "next/head";
 import { poppins, sofia } from "@/src/lib/fonts";
-import { STORE_ADDRESS, STORE_MAPS_URL } from "@/src/lib/negocio";
+import { STORE_ADDRESS, STORE_MAPS_URL, waLink } from "@/src/lib/negocio";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -37,6 +37,12 @@ export default function ComprobantePedido() {
   // qué ruta pedirle el cobro del saldo; la clienta nunca lo ve.
   const [ruta, setRuta] = useState("");
   const [cobrando, setCobrando] = useState(false);
+  // Los datos bancarios NO vienen con el comprobante: se piden aparte y
+  // solo si la clienta toca el botón. Así no quedan en lo que se imprime
+  // ni en la respuesta que se carga sola al abrir el enlace.
+  const [datos, setDatos] = useState(null);
+  const [cargandoDatos, setCargandoDatos] = useState(false);
+  const [copiado, setCopiado] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -86,6 +92,38 @@ export default function ComprobantePedido() {
    * pedido. Esta página es pública, y un monto que viniera del navegador
    * se podría alterar antes de llegar al cobro.
    */
+  /** Pide los datos bancarios y los despliega. */
+  async function verDatos() {
+    setCargandoDatos(true);
+    try {
+      const r = await fetch(`${API_BASE}/${ruta}/public/${token}/datos-transferencia`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || "No disponible");
+      setDatos(j.data);
+    } catch {
+      alert("No pudimos mostrarte los datos. Escríbenos por WhatsApp y te los pasamos.");
+    } finally {
+      setCargandoDatos(false);
+    }
+  }
+
+  /**
+   * Copia la CLABE al portapapeles.
+   *
+   * Copia los 18 dígitos sin espacios: los espacios son solo para que se
+   * lea en pantalla, y pegados en la app del banco la harían inválida.
+   */
+  async function copiarClabe() {
+    try {
+      await navigator.clipboard.writeText(String(datos.clabe).replace(/\s/g, ""));
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2500);
+    } catch {
+      // Navegador sin permiso de portapapeles: la CLABE está a la vista
+      // y se puede seleccionar a mano, así que no vale interrumpir.
+    }
+  }
+
   async function pagarEnLinea() {
     setCobrando(true);
     try {
@@ -306,17 +344,55 @@ export default function ComprobantePedido() {
                   adelantarlo:
                 </p>
 
-                <a
-                  href={`https://wa.me/523329295129?text=${encodeURIComponent(
-                    `Hola, quiero los datos para transferir el saldo de mi pedido ${p.numeroOrden}.`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block w-full px-5 py-3 rounded-full text-sm font-semibold text-white text-center"
-                  style={{ background: "var(--burdeos, #540027)" }}
-                >
-                  Pedir datos de transferencia
-                </a>
+                {/* Si la pastelería ya capturó sus datos, la clienta los ve
+                    aquí mismo. Si no, cae al WhatsApp de siempre: más vale
+                    mandarla a preguntar que enseñarle una pantalla vacía. */}
+                {p.hayTransferencia ? (
+                  datos ? (
+                    <div
+                      className="rounded-xl px-4 py-3 text-sm"
+                      style={{ background: "#FFF5F7", border: "1px solid #F3D9E0" }}
+                    >
+                      <p className="text-xs text-gray-500 mb-2">Transferencia</p>
+                      <p><b>{datos.banco}</b></p>
+                      <p className="text-gray-700">A nombre de {datos.titular}</p>
+                      {/* La CLABE en monospace y partida de 4 en 4: así se
+                          puede dictar o verificar a ojo sin equivocarse. */}
+                      <p className="font-mono tracking-wider mt-1 break-all">
+                        {String(datos.clabe).replace(/(.{4})/g, "$1 ").trim()}
+                      </p>
+                      {datos.nota && <p className="text-gray-600 mt-2">{datos.nota}</p>}
+                      <button
+                        onClick={copiarClabe}
+                        className="mt-3 w-full px-4 py-2 rounded-full text-sm font-semibold text-white print:hidden"
+                        style={{ background: "var(--burdeos, #540027)" }}
+                      >
+                        {copiado ? "¡CLABE copiada!" : "Copiar CLABE"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={verDatos}
+                      disabled={cargandoDatos}
+                      className="block w-full px-5 py-3 rounded-full text-sm font-semibold text-white text-center disabled:opacity-60"
+                      style={{ background: "var(--burdeos, #540027)" }}
+                    >
+                      {cargandoDatos ? "Un momento…" : "Ver datos para transferir"}
+                    </button>
+                  )
+                ) : (
+                  <a
+                    href={waLink(
+                      `Hola, quiero los datos para transferir el saldo de mi pedido ${p.numeroOrden}.`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block w-full px-5 py-3 rounded-full text-sm font-semibold text-white text-center"
+                    style={{ background: "var(--burdeos, #540027)" }}
+                  >
+                    Pedir datos de transferencia
+                  </a>
+                )}
 
                 <button
                   onClick={pagarEnLinea}
