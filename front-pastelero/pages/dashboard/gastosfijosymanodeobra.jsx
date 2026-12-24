@@ -217,8 +217,11 @@ export default function Conocenuestrosproductos() {
           },
         }),
       });
-      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+      // El back revisa la CLABE y, si trae un número mal, explica cuál es
+      // el problema. Ese mensaje vale más que un "error al guardar": le
+      // dice qué corregir antes de que esa CLABE llegue a una clienta.
       const result = await response.json();
+      if (!response.ok) throw new Error(result.message || `HTTP error! status: ${response.status}`);
       setCostData((prev) => ({ ...prev, ...result }));
       Swal.fire({
         title: 'Datos de transferencia guardados',
@@ -232,11 +235,10 @@ export default function Conocenuestrosproductos() {
     } catch (error) {
       console.error('Error al actualizar datos de transferencia:', error);
       Swal.fire({
-        title: 'Error',
-        text: 'No se pudieron guardar los datos de transferencia.',
+        title: 'Revisa los datos',
+        text: error.message || 'No se pudieron guardar los datos de transferencia.',
         icon: 'error',
-        timer: 2000,
-        showConfirmButton: false,
+        confirmButtonText: 'Entendido',
         background: '#fff1f2',
         color: '#540027',
       });
